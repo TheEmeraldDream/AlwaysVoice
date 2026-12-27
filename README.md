@@ -32,6 +32,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 It starts by itself the next time you sign in. To start it now, run `AlwaysVoice.exe` in the `AlwaysVoice` folder inside your user folder. To remove it from startup, run `uninstall.ps1`.
 
+**Can't see the button?** It's mostly transparent by design, so it's easy to miss at first. Minimize your windows and look near the bottom right corner of your main screen. Hover over it and it turns solid.
+
 ### Windows security warnings
 
 AlwaysVoice is not code signed, so Windows can't verify who made it. What you see depends on your PC:
