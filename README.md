@@ -32,6 +32,17 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 It starts by itself the next time you sign in. To start it now, run `AlwaysVoice.exe` in the `AlwaysVoice` folder inside your user folder. To remove it from startup, run `uninstall.ps1`.
 
+### Windows security warnings
+
+AlwaysVoice is not code signed, so Windows can't verify who made it. What you see depends on your PC:
+
+- **Built with the steps above:** you normally won't get a warning, because the app is compiled on your own PC instead of downloaded.
+- **Copied or downloaded as a ready-made `AlwaysVoice.exe`:** SmartScreen may show "Windows protected your PC". This project doesn't publish a ready-made exe, so be wary of any you find elsewhere.
+- **Smart App Control turned on (Windows 11):** it may block the app even if you built it yourself, and it has no "Run anyway" button.
+- **Work or school PCs:** your organization's policy may block unsigned apps or scripts.
+
+The build command uses `-ExecutionPolicy Bypass`, which lets that one script run without changing your PC's settings. All the source is in this repo, so you can read it before you run it.
+
 ## Good to know
 
 This is an unofficial personal project. It finds Claude's buttons by their names, so a Claude update can break it.
