@@ -41,7 +41,7 @@ AlwaysVoice is not code signed, so Windows can't verify who made it. What you se
 - **Smart App Control turned on (Windows 11):** it may block the app even if you built it yourself, and it has no "Run anyway" button.
 - **Work or school PCs:** your organization's policy may block unsigned apps or scripts.
 
-The build command uses `-ExecutionPolicy Bypass`, which lets that one script run without changing your PC's settings. All the source is in this repo, so you can read it before you run it.
+Both commands use `-ExecutionPolicy Bypass`, which lets just that script run without changing your PC's settings. All the source is in this repo, so you can read it before you run it.
 
 ## Good to know
 
