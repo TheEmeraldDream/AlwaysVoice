@@ -1,4 +1,4 @@
-// A small button on the desktop, behind every window. Nearly invisible until the mouse is over it.
+// A small button on the desktop, behind every window. Faint until the mouse is over it, unless a higher opacity is chosen.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -31,7 +31,8 @@ class DesktopButton : Form
     [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int max);
 
     const int Side = 56;
-    const float Faint = 0.12f, Live = 0.5f;
+    const float Live = 0.5f;
+    public static readonly int[] Opacities = { 12, 25, 50, 75, 100 };   // percent
     static readonly string SavedAs = Path.Combine(Log.Dir, "button.txt");
 
     readonly Action clicked;
@@ -43,9 +44,10 @@ class DesktopButton : Form
     Point grab, spot;
     DateTime lastClick;
     bool over, dragging, listening;
-    float shown = Faint;
+    float shown;
 
     public bool Wanted { get; private set; }
+    public int Resting { get; private set; }   // opacity in percent while the mouse is elsewhere
 
     public DesktopButton(Action onClick, ContextMenuStrip onRightClick)
     {
@@ -61,12 +63,15 @@ class DesktopButton : Form
         Rectangle area = Screen.PrimaryScreen.WorkingArea;
         spot = new Point(area.Right - Side - 40, area.Bottom - Side - 80);
         Wanted = true;
+        Resting = Opacities[0];
         if (File.Exists(SavedAs))
         {
             int[] v = File.ReadAllText(SavedAs).Split(',').Select(int.Parse).ToArray();
             spot = new Point(v[0], v[1]);
             Wanted = v[2] == 1;
+            if (v.Length > 3) Resting = v[3];
         }
+        shown = Goal();
         Place();
 
         fade.Tick += delegate
@@ -102,13 +107,20 @@ class DesktopButton : Form
         Location = visible ? spot : new Point(area.Right - Side - 40, area.Bottom - Side - 80);
     }
 
-    void Save() { File.WriteAllText(SavedAs, spot.X + "," + spot.Y + "," + (Wanted ? 1 : 0)); }
+    void Save() { File.WriteAllText(SavedAs, spot.X + "," + spot.Y + "," + (Wanted ? 1 : 0) + "," + Resting); }
 
     public void Toggle()
     {
         Wanted = !Wanted;
         Save();
         if (Wanted) { Show(); Draw(); Sink(); } else Hide();
+    }
+
+    public void SetResting(int percent)
+    {
+        Resting = percent;
+        Save();
+        fade.Start();
     }
 
     public void SetStatus(Color color, bool on)
@@ -137,7 +149,7 @@ class DesktopButton : Form
         SetWindowPos(Handle, after, 0, 0, 0, 0, 0x13);   // no move, no resize, no focus
     }
 
-    float Goal() { return over || dragging ? 1f : listening ? Live : Faint; }
+    float Goal() { return over || dragging ? 1f : listening ? Math.Max(Live, Resting / 100f) : Resting / 100f; }
 
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); over = true; fade.Start(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); over = false; fade.Start(); }

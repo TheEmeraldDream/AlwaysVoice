@@ -915,6 +915,19 @@ static class Program
             var showButton = new ToolStripMenuItem("Desktop button") { Checked = button.Wanted };
             showButton.Click += delegate { button.Toggle(); showButton.Checked = button.Wanted; };
             menu.Items.Add(showButton);
+            var opacity = new ToolStripMenuItem("Button opacity");
+            foreach (int choice in DesktopButton.Opacities)
+            {
+                int percent = choice;
+                var item = new ToolStripMenuItem(percent + "%") { Checked = percent == button.Resting };
+                item.Click += delegate
+                {
+                    button.SetResting(percent);
+                    foreach (ToolStripMenuItem other in opacity.DropDownItems) other.Checked = other == item;
+                };
+                opacity.DropDownItems.Add(item);
+            }
+            menu.Items.Add(opacity);
             menu.Opening += delegate { toggle.Text = keeper.Paused ? "Resume listening" : "Pause listening"; };
             menu.Items.Add("Open log", null, delegate { if (File.Exists(Log.File)) Process.Start("notepad.exe", "\"" + Log.File + "\""); });
             menu.Items.Add("Exit", null, delegate { Application.Exit(); });

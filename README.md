@@ -13,7 +13,7 @@ It presses Claude's own voice buttons, so it needs no API key. The app makes no 
 
 ## The desktop button
 
-It stays faint and behind your windows until you hover over it. Drag it anywhere. The dot shows what the app is doing:
+It stays faint and behind your windows until you hover over it. Drag it anywhere. To make it easier to see, right-click it and choose Button opacity, from 12% to 100%. The dot shows what the app is doing:
 
 ![Button colors: blue waiting, green listening, grey paused, amber starting or retrying](images/status.png)
 
