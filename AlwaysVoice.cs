@@ -768,7 +768,7 @@ static class Program
         var rnd = new Random(7);
         int bad = 0;
         string[] unseen = { "hey", "Claude", "hey Claudia", "hey Carl", "hey Siri", "hey Paul", "hey guys how is it going", "I closed it",
-            "play loud music", "we should close it out", "okay so the migration is scheduled for Friday night", "hey Todd are you there",
+            "play loud music", "we should close it out", "okay so the package should be here by the afternoon", "hey Todd are you there",
             "hey cloudy day", "the weather looks cold", "a lot of it", "hey what did he say", "hello", "yeah okay", "that's fine", "hey clown" };
         using (SpeechRecognitionEngine e = Wake.Create())
         {
@@ -830,7 +830,7 @@ static class Program
         string[] no = { "hey", "Claude", "hey Claudia", "hey Clyde", "hey Carl", "hey Google", "hey cloudy day", "hey Paul", "hey clown",
             "I asked Claude about it yesterday", "Claude told me that already", "hey guys how is it going", "they closed the store early",
             "hey could you pass the salt", "the clouds are out today", "hey Todd are you there", "we should close it out",
-            "okay so the migration is scheduled for Friday night", "hey what did Claude say", "play loud music",
+            "okay so the package should be here by the afternoon", "hey what did Claude say", "play loud music",
             "The weather this weekend looks cold with snow showers near the lake" };
         int bad = 0;
         using (SpeechRecognitionEngine e = Wake.Create())
