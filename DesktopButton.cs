@@ -1,0 +1,219 @@
+// A small button on the desktop, behind every window. Nearly invisible until the mouse is over it.
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+class DesktopButton : Form
+{
+    delegate void WinEvent(IntPtr hook, uint ev, IntPtr h, int obj, int child, uint thread, uint time);
+    [StructLayout(LayoutKind.Sequential)] struct Pair { public int X, Y; public Pair(int x, int y) { X = x; Y = y; } }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] struct Blend { public byte Op, Flags, Alpha, Format; }
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr screen, ref Pair at, ref Pair size, IntPtr source, ref Pair from, int key, ref Blend blend, int flags);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEvent cb, uint pid, uint thread, uint flags);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
+    [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int max);
+
+    const int Side = 56;
+    const float Faint = 0.12f, Live = 0.5f;
+    static readonly string SavedAs = Path.Combine(Log.Dir, "button.txt");
+
+    readonly Action clicked;
+    readonly ContextMenuStrip menu;
+    readonly Timer fade = new Timer { Interval = 20 }, settle = new Timer { Interval = 250 }, daily = new Timer { Interval = 600000 };
+    readonly WinEvent onForeground;   // held so it isn't collected while Windows still calls it
+    readonly IntPtr hook;
+    Color light = Color.Gray;
+    Point grab, spot;
+    DateTime lastClick;
+    bool over, dragging, listening;
+    float shown = Faint;
+
+    public bool Wanted { get; private set; }
+
+    public DesktopButton(Action onClick, ContextMenuStrip onRightClick)
+    {
+        clicked = onClick;
+        menu = onRightClick;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        Size = new Size(Side, Side);
+        Cursor = Cursors.Hand;
+        Text = "Always Voice button";
+
+        Rectangle area = Screen.PrimaryScreen.WorkingArea;
+        spot = new Point(area.Right - Side - 40, area.Bottom - Side - 80);
+        Wanted = true;
+        if (File.Exists(SavedAs))
+        {
+            int[] v = File.ReadAllText(SavedAs).Split(',').Select(int.Parse).ToArray();
+            spot = new Point(v[0], v[1]);
+            Wanted = v[2] == 1;
+        }
+        Place();
+
+        fade.Tick += delegate
+        {
+            float goal = Goal(), step = goal - shown;
+            shown = Math.Abs(step) < 0.02f ? goal : shown + step * 0.3f;
+            if (shown == goal) fade.Stop();
+            Draw();
+        };
+        // The desktop comes to the front a moment after it gets the focus, so check again shortly after.
+        settle.Tick += delegate { settle.Stop(); Sink(); };
+        onForeground = delegate { Sink(); settle.Stop(); settle.Start(); };
+        hook = SetWinEventHook(3, 3, IntPtr.Zero, onForeground, 0, 0, 0);
+        daily.Tick += delegate { Draw(); };   // picks up the next look after midnight
+        daily.Start();
+        SystemEvents.DisplaySettingsChanged += Moved;
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get { CreateParams p = base.CreateParams; p.ExStyle |= 0x08080080; return p; }   // layered, never takes focus, not in Alt+Tab
+    }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); Draw(); Sink(); }
+
+    void Moved(object o, EventArgs e) { BeginInvoke((Action)delegate { Place(); Draw(); }); }
+
+    // Uses the saved spot, or the main screen's corner while the saved spot is off screen.
+    void Place()
+    {
+        Rectangle area = Screen.PrimaryScreen.WorkingArea;
+        bool visible = Screen.AllScreens.Any(s => s.Bounds.Contains(new Rectangle(spot, Size)));
+        Location = visible ? spot : new Point(area.Right - Side - 40, area.Bottom - Side - 80);
+    }
+
+    void Save() { File.WriteAllText(SavedAs, spot.X + "," + spot.Y + "," + (Wanted ? 1 : 0)); }
+
+    public void Toggle()
+    {
+        Wanted = !Wanted;
+        Save();
+        if (Wanted) { Show(); Draw(); Sink(); } else Hide();
+    }
+
+    public void SetStatus(Color color, bool on)
+    {
+        light = color;
+        listening = on;
+        if (!IsHandleCreated) return;
+        Draw();
+        fade.Start();
+    }
+
+    // Stays behind every app, but just above the desktop when that is brought to the front (Win+D).
+    void Sink()
+    {
+        IntPtr front = GetForegroundWindow();
+        if (front == Handle || front == menu.Handle) return;
+        var name = new StringBuilder(64);
+        GetClassName(front, name, 64);
+        bool desktop = name.ToString() == "Progman" || name.ToString() == "WorkerW";
+        IntPtr after = new IntPtr(1);   // the bottom
+        if (desktop)
+        {
+            after = GetWindow(front, 3);   // the window just above the desktop
+            if (after == Handle) return;
+        }
+        SetWindowPos(Handle, after, 0, 0, 0, 0, 0x13);   // no move, no resize, no focus
+    }
+
+    float Goal() { return over || dragging ? 1f : listening ? Live : Faint; }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); over = true; fade.Start(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); over = false; fade.Start(); }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); grab = e.Location; }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (e.Button != MouseButtons.Left) return;
+        if (Math.Abs(e.X - grab.X) > 5 || Math.Abs(e.Y - grab.Y) > 5) dragging = true;
+        if (dragging) Location = new Point(Left + e.X - grab.X, Top + e.Y - grab.Y);
+    }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.Button == MouseButtons.Right) { SetForegroundWindow(menu.Handle); menu.Show(Cursor.Position); return; }
+        if (e.Button != MouseButtons.Left) return;
+        if (!dragging)
+        {
+            bool again = DateTime.UtcNow - lastClick < TimeSpan.FromMilliseconds(SystemInformation.DoubleClickTime);
+            lastClick = DateTime.UtcNow;
+            if (!again) clicked();
+            return;
+        }
+        dragging = false;
+        spot = Location;
+        Save();
+        fade.Start();
+    }
+
+    public static Bitmap Picture(Color status, DateTime day)
+    {
+        string[] look = Looks.For(day);
+        var bmp = new Bitmap(Side, Side, PixelFormat.Format32bppPArgb);
+        using (Graphics g = Graphics.FromImage(bmp))
+        using (var dark = new SolidBrush(Color.FromArgb(24, 26, 32)))
+        using (var light = new SolidBrush(status))
+        {
+            for (int y = 0; y < look.Length; y++)
+                for (int x = 0; x < look[y].Length; x++)
+                    if (look[y][x] != ' ')
+                        using (var ink = new SolidBrush(Looks.Colors[look[y][x]])) g.FillRectangle(ink, 1 + x * 3, 1 + y * 3, 3, 3);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.FillEllipse(dark, 41, 41, 14, 14);
+            g.FillEllipse(light, 43, 43, 10, 10);
+        }
+        return bmp;
+    }
+
+    void Draw()
+    {
+        IntPtr screen = GetDC(IntPtr.Zero), dc = CreateCompatibleDC(screen);
+        using (Bitmap bmp = Picture(light, DateTime.Today))
+        {
+            IntPtr image = bmp.GetHbitmap(Color.FromArgb(0)), old = SelectObject(dc, image);
+            var at = new Pair(Left, Top);
+            var size = new Pair(Side, Side);
+            var from = new Pair(0, 0);
+            var blend = new Blend { Alpha = (byte)(shown * 255), Format = 1 };
+            UpdateLayeredWindow(Handle, screen, ref at, ref size, dc, ref from, 0, ref blend, 2);
+            SelectObject(dc, old);
+            DeleteObject(image);
+        }
+        DeleteDC(dc);
+        ReleaseDC(IntPtr.Zero, screen);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            SystemEvents.DisplaySettingsChanged -= Moved;
+            UnhookWinEvent(hook);
+            fade.Dispose();
+            settle.Dispose();
+            daily.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

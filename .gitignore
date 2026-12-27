@@ -1,0 +1,8 @@
+# Personal: voice training, activity log, settings
+*.dat
+*.log
+button.txt
+ignore.txt
+
+# Built by build.ps1
+*.exe
