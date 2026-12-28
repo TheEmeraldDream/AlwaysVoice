@@ -26,7 +26,7 @@ function Build($out, $sources, $extra) {
   if ($LASTEXITCODE) { throw 'Build failed' }
   "Built $out"
 }
-Build 'AlwaysVoice.exe' @('AlwaysVoice.cs', 'Listener.cs', 'VoicePrint.cs', 'TrainForm.cs', 'FocusKeeper.cs', 'DesktopButton.cs', 'Looks.cs', 'Installed.cs') @()
+Build 'AlwaysVoice.exe' @('AlwaysVoice.cs', 'Listener.cs', 'FocusKeeper.cs', 'DesktopButton.cs', 'Looks.cs', 'Installed.cs') @()
 
 $payload = "$PSScriptRoot\payload.zip"
 if (Test-Path $payload) { Remove-Item $payload }

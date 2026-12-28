@@ -1,6 +1,5 @@
 // Hears speech on this PC with the open-source Vosk recognizer, limited to the few phrases the app needs.
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -13,7 +12,6 @@ class Utterance
 {
     public string[] Words;   // "[unk]" stands for anything outside the phrase list
     public double[] Sure;    // 0 to 1, one per word
-    public double[] Pcm;     // the spoken part, 16 kHz
     public override string ToString() { return string.Join(" ", Words); }
 }
 
@@ -49,14 +47,12 @@ class Listener : IDisposable
         "hey", "hey clown", "hey cloudy", "hey carl", "hey chloe", "hey claire", "hey guys", "hey dude", "hey google", "hey paul", "hey todd",
         "hey tom", "hey laura", "hey there", "okay claude", "i asked claude", "the clouds", "claude", "goodbye", "hey clyde", "hey close",
         "hey cloud", "hey claudia", "[unk]" };
-    static readonly Regex Word = new Regex("\"conf\"\\s*:\\s*([\\d.]+),\\s*\"end\"\\s*:\\s*([\\d.]+),\\s*\"start\"\\s*:\\s*([\\d.]+),\\s*\"word\"\\s*:\\s*\"([^\"]*)\"");
+    static readonly Regex Word = new Regex("\"conf\"\\s*:\\s*([\\d.]+)[^}]*\"word\"\\s*:\\s*\"([^\"]*)\"");
     static readonly Regex Partial = new Regex("\"partial\"\\s*:\\s*\"([^\"]*)\"");
     static readonly object Gate = new object();
     static IntPtr model;
 
     readonly IntPtr recognizer;
-    readonly List<byte> recent = new List<byte>();   // audio since the last result
-    long recentStart;   // sample number of its first sample
     Thread thread;
     volatile bool stopping, failed;
 
@@ -81,11 +77,8 @@ class Listener : IDisposable
 
     public void Feed(byte[] pcm, int length)
     {
-        for (int i = 0; i < length; i++) recent.Add(pcm[i]);
         if (vosk_recognizer_accept_waveform(recognizer, pcm, length) == 1) Take(vosk_recognizer_result(recognizer));
         else if (Hearing != null) Hearing(Partial.Match(Text(vosk_recognizer_partial_result(recognizer))).Groups[1].Value.Split(' '));
-        int extra = recent.Count - 30 * Rate * Bytes;
-        if (extra > 0) Drop(extra);
     }
 
     // Ends the current utterance now, for tests that play a file.
@@ -93,24 +86,11 @@ class Listener : IDisposable
 
     static string Text(IntPtr utf8) { return Marshal.PtrToStringAnsi(utf8); }
 
-    void Drop(int bytes) { recent.RemoveRange(0, bytes); recentStart += bytes / Bytes; }
-
     void Take(IntPtr result)
     {
         Match[] m = Word.Matches(Text(result)).Cast<Match>().ToArray();
         if (m.Length > 0 && Heard != null)
-        {
-            Func<Match, int, double> number = (x, group) => double.Parse(x.Groups[group].Value, CultureInfo.InvariantCulture);
-            int from = (int)((number(m[0], 3) - 0.3) * Rate - recentStart), to = (int)((number(m[m.Length - 1], 2) + 0.3) * Rate - recentStart);
-            byte[] raw = recent.ToArray();
-            from = Math.Max(0, from);
-            to = Math.Min(raw.Length / Bytes, to);
-            var pcm = new double[Math.Max(0, to - from)];
-            for (int i = 0; i < pcm.Length; i++) pcm[i] = BitConverter.ToInt16(raw, (from + i) * Bytes);
-            Heard(new Utterance { Words = m.Select(x => x.Groups[4].Value).ToArray(), Sure = m.Select(x => number(x, 1)).ToArray(), Pcm = pcm });
-        }
-        int keep = Rate / 2 * Bytes;   // the next phrase may already have begun
-        if (recent.Count > keep) Drop(recent.Count - keep);
+            Heard(new Utterance { Words = m.Select(x => x.Groups[2].Value).ToArray(), Sure = m.Select(x => double.Parse(x.Groups[1].Value, CultureInfo.InvariantCulture)).ToArray() });
     }
 
     // Listens to the default microphone until disposed. False if there is no usable one.

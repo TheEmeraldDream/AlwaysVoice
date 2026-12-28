@@ -56,7 +56,7 @@ class Setup : Form
                 bar.Visible = false;
                 done = problem == null;
                 title.Text = done ? "Always Voice is running" : "That didn't work";
-                note.Text = done ? "Say \"Hey Claude\", or click the faint button near the bottom right of your desktop.\n\nTo teach it your voice, right-click its icon near the clock and choose Train \"Hey Claude\"."
+                note.Text = done ? "Say \"Hey Claude\", or click the faint button near the bottom right of your desktop.\n\nTo pause it or change settings, right-click its icon near the clock."
                                  : problem + "\n\nYou can try again.";
                 main.Text = done ? "Done" : "Try again";
             });

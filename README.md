@@ -9,7 +9,6 @@ It presses Claude's own voice buttons, so it needs no API key. The app makes no 
 - **Start:** say "Hey Claude", or click the desktop button. It continues whatever chat is open.
 - **Stop:** say "Goodbye Claude", click the button again, or stay quiet for a minute. In Claude Code sessions, use the button or end the call in Claude.
 - **Pause:** press Ctrl+Alt+V. It also pauses itself when another app is using the microphone or the PC is locked.
-- **Train it on your voice:** right-click the tray icon and choose Train "Hey Claude".
 
 ## The desktop button
 
@@ -54,7 +53,7 @@ This makes `AlwaysVoice-Setup.exe`, using the compiler included in Windows. The 
 
 ## Speech recognition
 
-It uses [Vosk](https://github.com/alphacep/vosk-api), an open-source recognizer that runs on your PC. Training it on your own voice is optional and adds a second matcher that knows how you say the phrase. Licenses for the included parts are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
+It uses [Vosk](https://github.com/alphacep/vosk-api), an open-source recognizer that runs on your PC. Licenses for the included parts are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
 
 ## Good to know
 

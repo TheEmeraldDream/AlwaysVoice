@@ -362,9 +362,7 @@ class Spotter
 class Wake
 {
     Listener listener;
-    VoicePrint wakePrint, endPrint;
     volatile bool woke, ended;
-    public volatile bool Busy;   // Claude is listening, so only the goodbye phrase matters
     long lastSpeech = DateTime.UtcNow.Ticks;
     readonly AutoResetEvent signal;
 
@@ -385,14 +383,7 @@ class Wake
             if (words.Contains("[unk]")) Interlocked.Exchange(ref lastSpeech, DateTime.UtcNow.Ticks);   // plain noise comes out as "hey"
             Report(spotter.Hearing(words));
         };
-        l.Heard += delegate(Utterance u)
-        {
-            if (spotter.Said) { spotter.Heard(u); return; }
-            string name = spotter.Heard(u);
-            if (name == "end" || !SoundsLikeUser(u)) Report(name);
-        };
-        wakePrint = VoicePrint.Load(VoicePrint.WakeFile, false);
-        endPrint = VoicePrint.Load(VoicePrint.EndFile, true);
+        l.Heard += delegate(Utterance u) { Report(spotter.Heard(u)); };
         if (!l.Start()) { l.Dispose(); return false; }
         listener = l;
         return true;
@@ -401,35 +392,9 @@ class Wake
     void Report(string phrase)
     {
         if (phrase == null) return;
+        Log.Write(phrase == "wake" ? "Heard \"Hey Claude\"" : "Heard goodbye");
         if (phrase == "wake") woke = true; else ended = true;
         signal.Set();
-    }
-
-    // Compares against the user's own recordings and signals a match.
-    bool SoundsLikeUser(Utterance u)
-    {
-        bool busy = Busy;
-        VoicePrint print = busy ? endPrint : wakePrint;
-        string phrase = busy ? "goodbye" : "wake";
-        if (print == null) return false;
-        float[][] f = VoicePrint.Features(u.Pcm);
-        if (f == null) return false;
-        float score = print.Score(f);
-        float rival = busy || endPrint == null ? float.MaxValue : endPrint.Score(f);
-        if (score <= print.Threshold && rival < score)
-        {
-            Log.Write("Not a wake phrase: " + score.ToString("0.000") + ", but closer to goodbye at " + rival.ToString("0.000"));
-            return false;
-        }
-        if (score <= print.Threshold)
-        {
-            Log.Write("Matched your " + phrase + " phrase, " + score.ToString("0.000") + " (cutoff " + print.Threshold.ToString("0.000") + ")");
-            if (busy) ended = true; else woke = true;
-            signal.Set();
-            return true;
-        }
-        if (score <= print.Threshold * 1.15f) Log.Write("Close to your " + phrase + " phrase, " + score.ToString("0.000") + " (cutoff " + print.Threshold.ToString("0.000") + ")");
-        return false;
     }
 
     public void Stop()
@@ -451,7 +416,7 @@ class Keeper
     public event Action<State, string> Changed;
     readonly AutoResetEvent signal = new AutoResetEvent(false);
     readonly Wake wake;
-    volatile bool paused, locked, stopping, training, clicked;
+    volatile bool paused, locked, stopping, clicked;
     volatile bool rest;   // started from the button while paused, so pause again afterwards
     bool engaged;   // a voice session started by the wake phrase is on
     int gone, ticks;
@@ -462,7 +427,6 @@ class Keeper
     public Keeper() { wake = new Wake(signal); }
     public bool Paused { get { return paused; } set { rest = false; paused = value; signal.Set(); } }
     public void Click() { clicked = true; signal.Set(); }
-    public bool Training { set { training = value; signal.Set(); } }
     public bool Locked { set { locked = value; signal.Set(); } }
 
     void Set(State s, string text)
@@ -499,7 +463,6 @@ class Keeper
 
         string hold = paused ? "Paused by you"
                     : locked ? "PC is locked"
-                    : training ? "Training your voice"
                     : other != null ? other + " is using the microphone"
                     : settling ? "Microphone just freed up" : null;
         if (hold != null)
@@ -513,7 +476,6 @@ class Keeper
         if (!wake.Ensure()) { Set(State.Retrying, "No microphone found"); return; }
 
         bool on = Mic.ClaudeInUse();
-        wake.Busy = on;
         bool said = wake.TakeWake(), bye = wake.TakeEnd();
         AutomationElement hangUp = click && on ? Claude.CallEndIn(Claude.Buttons()) : null;
         if (hangUp != null)
@@ -658,7 +620,7 @@ class Keeper
         return false;
     }
 
-    bool Blocked() { return paused || locked || stopping || training || Mic.OtherApp() != null; }
+    bool Blocked() { return paused || locked || stopping || Mic.OtherApp() != null; }
 
     // True once voice mode is off.
     public bool End()
@@ -754,84 +716,6 @@ static class Program
         l.Flush();
     }
 
-    static byte[] Speech(string voice, int rate, int pitch, double noise, string text, SpeechAudioFormatInfo format, Random rnd)
-    {
-        using (var tts = new SpeechSynthesizer())
-        {
-            var ms = new MemoryStream();
-            tts.SetOutputToAudioStream(ms, format);
-            tts.SelectVoice(voice);
-            tts.Rate = rate;
-            tts.SpeakSsml("<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'><break time='700ms'/><prosody pitch='"
-                + pitch.ToString("+0;-0") + "%'>" + System.Security.SecurityElement.Escape(text) + "</prosody><break time='1200ms'/></speak>");
-            byte[] b = ms.ToArray();
-            for (int i = 0; i + 1 < b.Length; i += 2)
-            {
-                int x = BitConverter.ToInt16(b, i) / 2 + (int)((rnd.NextDouble() * 2 - 1) * noise);
-                b[i] = (byte)x;
-                b[i + 1] = (byte)(x >> 8);
-            }
-            return b;
-        }
-    }
-
-    // Trains on one synthetic speaker, then checks other takes from that speaker. Uses no microphone.
-    static int TrainTest()
-    {
-        var format = new SpeechAudioFormatInfo(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono);
-        var rnd = new Random(7);
-        int bad = 0;
-        string[] unseen = { "hey", "Claude", "hey Claudia", "hey Carl", "hey Siri", "hey Paul", "hey guys how is it going", "I closed it",
-            "play loud music", "we should close it out", "okay so the package should be here by the afternoon", "hey Todd are you there",
-            "hey cloudy day", "the weather looks cold", "a lot of it", "hey what did he say", "hello", "yeah okay", "that's fine", "hey clown" };
-        using (var l = new Listener())
-        {
-            Utterance last = null;
-            l.Heard += delegate(Utterance u) { if (last == null) last = u; };
-            Func<string, string, int, int, double, float[][]> say = (voice, text, rate, pitch, noise) =>
-            {
-                last = null;
-                Play(l, Speech(voice, rate, pitch, noise, text, format, rnd));
-                return last == null ? null : VoicePrint.Features(last.Pcm);
-            };
-            string[] voices = { "Microsoft David Desktop", "Microsoft Zira Desktop" };
-            foreach (bool end in new[] { false, true })
-            foreach (string voice in voices)
-            {
-                string phrase = end ? "goodbye Claude" : "hey Claude";
-                string[] ignore = end ? unseen.Concat(new[] { "hey Claude", "good night", "goodbye", "goodbye Todd", "good call", "could Claude do it", "by the way Claude" }).ToArray() : unseen;
-                var wake = new List<float[][]>();
-                var other = new List<float[][]>();
-                int[] rates = { 1, 2, 3, 4, 2, 3, 1, 4 }, pitches = { 0, 6, -6, 0, -8, 8, 4, -4 };
-                for (int i = 0; i < TrainForm.Takes; i++) wake.Add(say(voice, phrase, rates[i], pitches[i], 60 + 40 * i));
-                foreach (string t in end ? TrainForm.NotEnd : TrainForm.NotWake) other.Add(say(voice, t, 2, 0, 150));
-                Log.Write("Train test \"" + phrase + "\" " + voice + ": speech captured " + wake.Count(f => f != null) + "/8 and " + other.Count(f => f != null) + "/" + other.Count);
-                VoicePrint v = VoicePrint.Train(wake.Where(f => f != null).ToList(), other.Where(f => f != null).ToList(), end);
-                Log.Write("Train test: kept " + v.Kept + ", heard " + v.Heard + ", confused " + v.Confused + ", cutoff " + v.Threshold.ToString("0.000"));
-                Action<string, string[], int[], bool, string> check = (label, texts, speeds, want, who) =>
-                {
-                    int ok = 0, total = 0;
-                    string wrong = "";
-                    foreach (string t in texts)
-                        foreach (int rate in speeds)
-                            foreach (int pitch in new[] { -5, 5 })
-                            {
-                                float[][] f = say(who, t, rate, pitch, 250);
-                                total++;
-                                if (v.Matches(f) == want) ok++; else wrong += " | " + t + " r" + rate + " " + (f == null ? "none" : v.Score(f).ToString("0.000"));
-                            }
-                    if (who == voice) bad += total - ok;
-                    Log.Write("Train test: " + label + " " + ok + "/" + total + wrong);
-                };
-                check("own phrase", new[] { phrase }, new[] { 0, 1, 2, 3, 4, 5 }, true, voice);
-                if (!end) check("own phrase plus request", new[] { "hey Claude what's the weather today", "hey Claude can you check my calendar" }, new[] { 1, 3 }, true, voice);
-                check("other speech ignored", ignore, new[] { 1, 3 }, false, voice);
-                check("another speaker's phrase not matched", new[] { phrase }, new[] { 1, 3 }, false, voices.First(x => x != voice));
-            }
-        }
-        return bad == 0 ? 0 : 1;
-    }
-
     // Plays synthesized phrases straight into the recognizer. Uses no microphone or speakers.
     static int WakeTest()
     {
@@ -888,8 +772,6 @@ static class Program
     {
         if (args.Contains("--probe")) { Probe(); return 0; }
         if (args.Contains("--waketest")) return WakeTest();
-        if (args.Contains("--traintest")) return TrainTest();
-        if (args.Contains("--trainui")) { Application.EnableVisualStyles(); Application.Run(new TrainForm("Goodbye Claude", TrainForm.NotEnd, VoicePrint.EndFile)); return 0; }
         if (args.Contains("--selftest")) return SelfTest();
         if (args.Contains("--uninstall")) { Application.EnableVisualStyles(); Installed.Uninstall(); return 0; }
 
@@ -907,19 +789,6 @@ static class Program
             menu.Items.Add(status);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(toggle);
-            TrainForm trainer = null;
-            Action<string, string[], string> train = (phrase, others, file) =>
-            {
-                if (trainer != null) { trainer.Activate(); return; }
-                if (Mic.ClaudeInUse()) { MessageBox.Show("End your voice chat with Claude first, so it doesn't hear the training.", "Always Voice"); return; }
-                keeper.Training = true;
-                trainer = new TrainForm(phrase, others, file);
-                trainer.FormClosed += delegate { trainer = null; keeper.Training = false; };
-                trainer.Show();
-                trainer.Activate();
-            };
-            menu.Items.Add("Train \"Hey Claude\"...", null, delegate { train("Hey Claude", TrainForm.NotWake, VoicePrint.WakeFile); });
-            menu.Items.Add("Train \"Goodbye Claude\"...", null, delegate { train("Goodbye Claude", TrainForm.NotEnd, VoicePrint.EndFile); });
             var button = new DesktopButton(keeper.Click, menu);
             var showButton = new ToolStripMenuItem("Desktop button") { Checked = button.Wanted };
             showButton.Click += delegate { button.Toggle(); showButton.Checked = button.Wanted; };

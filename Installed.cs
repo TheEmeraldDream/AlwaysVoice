@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("AlwaysVoice")]
 [assembly: AssemblyProduct("AlwaysVoice")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
 
 static class Installed
 {
@@ -61,7 +61,7 @@ static class Installed
     public static void Uninstall()
     {
         if (!string.Equals(Application.ExecutablePath, Exe, StringComparison.OrdinalIgnoreCase)) { MessageBox.Show("This copy of Always Voice isn't installed.", "Always Voice"); return; }
-        DialogResult keep = MessageBox.Show("Always Voice will be removed.\n\nKeep your voice training and button settings in case you install it again?", "Uninstall Always Voice", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+        DialogResult keep = MessageBox.Show("Always Voice will be removed.\n\nKeep your button settings in case you install it again?", "Uninstall Always Voice", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
         if (keep == DialogResult.Cancel) return;
         StopApp();
         foreach (string path in Links) File.Delete(path);
