@@ -191,7 +191,7 @@ static class Claude
     public const string CodeStart = "Talk to Claude";   // the voice button in Code sessions
     static readonly string[] StartNames = { "Use voice mode", CodeStart };
     static readonly string[] EndNames = { "End voice mode" };
-    static readonly string[] CallNames = { "End call" };   // shown only for calls in Code sessions; pressed only when the user clicks the desktop button
+    static readonly string[] CallNames = { "End call" };   // shown only for calls in Code sessions; pressed only when the user clicks the desktop button or the wake phrase was misheard
 
     static HashSet<int> Pids()
     {
@@ -443,6 +443,7 @@ enum State { Starting, Listening, Paused, Waiting, Retrying }
 class Keeper
 {
     static readonly TimeSpan Quiet = TimeSpan.FromSeconds(60);
+    static readonly TimeSpan Unanswered = TimeSpan.FromSeconds(120);
     const string Ready = "Say \"Hey Claude\"";
 
     public event Action<State, string> Changed;
@@ -456,6 +457,8 @@ class Keeper
     volatile bool paused, locked, stopping, clicked;
     volatile bool rest;   // started from the button while paused, so pause again afterwards
     bool engaged;   // a voice session started by the wake phrase is on
+    DateTime? misheard;   // when the wake phrase started a Code call in which Claude has not spoken yet
+    volatile int spoken;  // how often Claude's voice was heard, checked five times a second
     int gone, ticks;
     string ending;   // why voice is being turned off; kept until it really is
     DateTime otherSeen = DateTime.MinValue, lastActive;
@@ -486,7 +489,12 @@ class Keeper
         while (!stopping)
         {
             bool on = call.WaitOne(talking ? 0 : 1000);
-            try { if (on && (DateTime.UtcNow - wake.LastSpeech < TimeSpan.FromSeconds(0.4) || Mic.ClaudeSpeaking())) heard = DateTime.UtcNow; }
+            try
+            {
+                bool claude = on && Mic.ClaudeSpeaking();
+                if (claude) spoken++;
+                if (claude || on && DateTime.UtcNow - wake.LastSpeech < TimeSpan.FromSeconds(0.4)) heard = DateTime.UtcNow;
+            }
             catch (Exception ex) { LogError(ex); Thread.Sleep(1000); }
             bool now = on && DateTime.UtcNow - heard < TimeSpan.FromSeconds(0.8);   // bridges the gaps between words
             if (now != talking && Talking != null) Talking(now);
@@ -535,6 +543,7 @@ class Keeper
         {
             wake.Stop();
             call.Reset();
+            misheard = null;
             if (click) { Log.Write("Ignored the button: " + hold); SystemSounds.Hand.Play(); }
             if (engaged) Finish(hold);
             else Set(State.Paused, hold);
@@ -553,7 +562,13 @@ class Keeper
         }
         if (click && (on || engaged)) { engaged = true; Finish("You clicked the button"); clicked = false; return; }
         if (engaged) { Watch(on, bye); return; }
-        if (on) { Set(State.Listening, "Claude is listening"); return; }
+        if (on)
+        {
+            if (misheard != null) AwaitAnswer();
+            Set(State.Listening, "Claude is listening");
+            return;
+        }
+        misheard = null;
         if (click) Log.Write("Button clicked");
         if (said || click)
         {
@@ -562,10 +577,25 @@ class Keeper
             bool started = false;
             try { started = Engage(); }
             finally { if (Answered != null) Answered(started); }
+            if (started && said && !engaged) misheard = DateTime.UtcNow;
             clicked = false;   // drop clicks made while it was starting
             return;
         }
         Set(State.Waiting, Ready);
+    }
+
+    // Hangs up a Code call that the wake phrase started if Claude never speaks, since nobody was talking to it.
+    void AwaitAnswer()
+    {
+        TimeSpan since = DateTime.UtcNow - misheard.Value;
+        if (since < TimeSpan.FromSeconds(3)) spoken = 0;   // sounds Claude makes as the call starts
+        else if (spoken >= 3) misheard = null;
+        else if (since > Unanswered)
+        {
+            bool done = HangUp();
+            Log.Write(done ? "Hung up: Claude said nothing for two minutes, so \"Hey Claude\" was probably misheard" : "Could not hang up an unanswered call, trying again");
+            misheard += TimeSpan.FromSeconds(done ? 5 : 30);   // looks again in case the call is still on
+        }
     }
 
     // Ends a Code call without bringing Claude's window to the front.
