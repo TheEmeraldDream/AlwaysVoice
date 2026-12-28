@@ -42,6 +42,18 @@ It also dresses up for the time of year:
 
 It has a bit of life, too. A speech bubble pops up while you or Claude is talking on a call. It dances if you say "dance", or something like "good job" or "happy new year", and every few hours on its own. To turn all that off, right-click the button and untick **Animations**.
 
+## Troubleshooting
+
+- **It doesn't react to "Hey Claude":** check the dot. Grey means it's paused, or another app is using the mic. Otherwise, make sure the right microphone is set as the default in Windows, and that Windows lets desktop apps use it (Settings > Privacy & security > Microphone).
+- **It chimes, but voice mode doesn't start:** make sure you're signed in to Claude and that Claude is set to English, because the app finds Claude's buttons by their English names. If it stopped working right after a Claude update, look for a newer version under [Releases](https://github.com/TheEmeraldDream/AlwaysVoice/releases).
+- **Still stuck?** Right-click the button, choose **Open log**, and copy the last few lines into a [new issue](https://github.com/TheEmeraldDream/AlwaysVoice/issues/new).
+
+## Privacy
+
+- **Waiting for "Hey Claude":** the listening happens on your PC. The audio is never saved or sent anywhere, and the app itself never goes online.
+- **On a call:** that's Claude's own voice mode, so what you say goes to Anthropic, just as if you had started it yourself.
+- **The log:** a small text file on your PC. It notes when it heard "Hey Claude" or "Goodbye Claude", when calls started and stopped, which other app was using the mic, and any errors. It doesn't record anything else you say.
+
 ## Build it yourself
 
 Open PowerShell in this folder and run:
