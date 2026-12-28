@@ -13,6 +13,7 @@ using System.Media;
 using System.Runtime.InteropServices;
 using System.Speech.AudioFormat;
 using System.Speech.Synthesis;
+using System.Text;
 using System.Threading;
 using System.Windows.Automation;
 using System.Windows.Forms;
@@ -182,6 +183,10 @@ static class Claude
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    delegate bool EnumWindow(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindow cb, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int max);
 
     public const string CodeStart = "Talk to Claude";   // the voice button in Code sessions
     static readonly string[] StartNames = { "Use voice mode", CodeStart };
@@ -209,40 +214,46 @@ static class Claude
         using (Process.Start(new ProcessStartInfo("claude://claude.ai/new?surface=chat") { UseShellExecute = true })) { }
     }
 
-    // Claude's open window, minimized or not. Null when it is closed.
-    static AutomationElement Window()
+    // Claude's windows, front to back. UI Automation would ask every app on the PC, so a frozen or closing one could break this.
+    static List<IntPtr> Windows()
     {
         HashSet<int> pids = Pids();
-        try
+        var found = new List<IntPtr>();
+        EnumWindows(delegate(IntPtr h, IntPtr l)
         {
-            foreach (AutomationElement w in AutomationElement.RootElement.FindAll(TreeScope.Children, Condition.TrueCondition))
-                if (pids.Contains(w.Current.ProcessId) && w.Current.ClassName == "Chrome_WidgetWin_1") return w;
-        }
-        catch (ElementNotAvailableException) { }
-        return null;
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            if (pids.Contains((int)pid) && IsWindowVisible(h)) found.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        return found;
     }
-    public static bool IsOpen() { return Window() != null; }
+
+    // Claude's open window, minimized or not. Zero when it is closed.
     public static IntPtr Handle()
     {
-        AutomationElement w = Window();
-        try { return w == null ? IntPtr.Zero : new IntPtr(w.Current.NativeWindowHandle); }
-        catch (ElementNotAvailableException) { return IntPtr.Zero; }
+        return Windows().FirstOrDefault(delegate(IntPtr h)
+        {
+            var name = new StringBuilder(64);
+            GetClassName(h, name, 64);
+            return name.ToString() == "Chrome_WidgetWin_1";
+        });
     }
+    public static bool IsOpen() { return Handle() != IntPtr.Zero; }
 
     // True if the open screen has somewhere to type, so replacing it could lose the user's place.
     public static bool ShowsTextBox()
     {
-        AutomationElement w = Window();
-        try { return w != null && w.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)) != null; }
+        IntPtr h = Handle();
+        try { return h != IntPtr.Zero && AutomationElement.FromHandle(h).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)) != null; }
         catch (ElementNotAvailableException) { return true; }
     }
 
     // Shows Claude's window as it is, without changing what is open in it.
     public static void BringForward()
     {
-        AutomationElement w = Window();
-        if (w == null) return;
-        IntPtr h = new IntPtr(w.Current.NativeWindowHandle);
+        IntPtr h = Handle();
+        if (h == IntPtr.Zero) return;
         if (IsIconic(h)) ShowWindow(h, 9);
         uint pid, front = GetWindowThreadProcessId(GetForegroundWindow(), out pid), me = GetCurrentThreadId();
         AttachThreadInput(me, front, true);
@@ -253,21 +264,16 @@ static class Claude
     public static List<AutomationElement> Buttons()
     {
         var found = new List<AutomationElement>();
-        HashSet<int> pids = Pids();
         var isButton = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
-        AutomationElementCollection windows;
-        try { windows = AutomationElement.RootElement.FindAll(TreeScope.Children, Condition.TrueCondition); }
-        catch (ElementNotAvailableException) { return found; }
-        foreach (AutomationElement w in windows)
+        foreach (IntPtr h in Windows())
         {
             try
             {
-                if (!pids.Contains(w.Current.ProcessId)) continue;
                 var cache = new CacheRequest();
                 cache.Add(AutomationElement.NameProperty);
                 cache.Add(AutomationElement.IsEnabledProperty);
                 using (cache.Activate())
-                    foreach (AutomationElement b in w.FindAll(TreeScope.Descendants, isButton)) found.Add(b);
+                    foreach (AutomationElement b in AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, isButton)) found.Add(b);
             }
             catch (ElementNotAvailableException) { }
             catch (COMException) { }
@@ -449,13 +455,19 @@ class Keeper
         while (!stopping)
         {
             try { Tick(); }
-            catch (Exception ex) { Log.Write("Error: " + ex.GetType().Name + ": " + ex.Message); }
+            catch (Exception ex) { LogError(ex); }
             signal.WaitOne(1000);
         }
         wake.Stop();
         if (engaged) Finish("Exiting");
     }
     public void Stop() { stopping = true; signal.Set(); }
+
+    static void LogError(Exception ex)
+    {
+        IEnumerable<string> steps = new StackTrace(ex).GetFrames().Take(6).Select(f => f.GetMethod().DeclaringType.Name + "." + f.GetMethod().Name);
+        Log.Write("Error: " + ex.GetType().Name + " 0x" + Marshal.GetHRForException(ex).ToString("X8") + ": " + ex.Message + " in " + string.Join(" < ", steps));
+    }
 
     void Tick()
     {
@@ -543,44 +555,48 @@ class Keeper
         lastActive = DateTime.UtcNow;
         lastMove = null;
         Stopwatch clock = Stopwatch.StartNew();
-
-        Raise(focus, false);
-
-        // The microphone is free, so a call still on screen is over, muted or closing. Give it a moment to clear.
-        for (int i = 0; i < 6 && Claude.InCall(Claude.Buttons()); i++)
-        {
-            if (i == 0) Log.Write("A finished or muted call is still on screen, waiting for it to clear");
-            Thread.Sleep(500);
-            if (Mic.ClaudeInUse()) { Log.Write("Ignored the wake phrase: you're on a call"); return false; }
-        }
-
         string problem = "";
-        for (int attempt = 1; attempt <= 3 && !Blocked(); attempt++)
+        bool cleared = false;
+        for (int attempt = 1; attempt <= 3; attempt++)
         {
-            // Claude stalls while covered, so it is raised unseen. Only the last attempt shows it.
-            bool hidden = attempt < 3;
-            if (attempt == 2) Raise(focus, true);
-            if (!hidden) focus.Lower();
-            AutomationElement start = FindStart(focus, hidden);
-            if (Blocked()) break;
-            bool code = start != null && start.Cached.Name == Claude.CodeStart;
-            if (start == null) problem = "voice button not found";
-            else if (!Claude.Press(start)) problem = "voice button could not be pressed";
-            else
+            try
             {
-                engaged = true;
-                Log.Write("Start " + attempt + ": pressed the voice button at " + clock.ElapsedMilliseconds + " ms");
-                if (WaitForMic(focus, hidden))
+                if (attempt == 1) Raise(focus, false);
+                if (!cleared && OnCall()) { Log.Write("Ignored the wake phrase: you're on a call"); return false; }
+                cleared = true;
+                if (Blocked()) break;
+
+                // Claude stalls while covered, so it is raised unseen. Only the last attempt shows it.
+                bool hidden = attempt < 3;
+                if (attempt == 2) Raise(focus, true);
+                if (!hidden) focus.Lower();
+                AutomationElement start = FindStart(focus, hidden);
+                if (Blocked()) break;
+                bool code = start != null && start.Cached.Name == Claude.CodeStart;
+                if (start == null) problem = "voice button not found";
+                else if (!Claude.Press(start)) problem = "voice button could not be pressed";
+                else
                 {
-                    lastActive = DateTime.UtcNow;
-                    Set(State.Listening, "Claude is listening");
-                    Log.Write("Start " + attempt + ": voice on after " + clock.ElapsedMilliseconds + " ms");
-                    if (code) { engaged = false; Log.Write("Continuing your open Code session"); }   // calls there are the user's own to end
-                    for (int i = 0; i < 5; i++) { GiveBack(focus); Thread.Sleep(100); }
-                    return true;
+                    engaged = true;
+                    Log.Write("Start " + attempt + ": pressed the voice button at " + clock.ElapsedMilliseconds + " ms");
+                    if (WaitForMic(focus, hidden))
+                    {
+                        lastActive = DateTime.UtcNow;
+                        Set(State.Listening, "Claude is listening");
+                        Log.Write("Start " + attempt + ": voice on after " + clock.ElapsedMilliseconds + " ms");
+                        if (code) { engaged = false; Log.Write("Continuing your open Code session"); }   // calls there are the user's own to end
+                        for (int i = 0; i < 5; i++) { GiveBack(focus); Thread.Sleep(100); }
+                        return true;
+                    }
+                    problem = "microphone did not come on";
+                    engaged = !End();
                 }
-                problem = "microphone did not come on";
-                engaged = !End();
+            }
+            catch (COMException ex)   // seen while Claude's window changes just after a call ends
+            {
+                LogError(ex);
+                problem = "Claude's window did not answer";
+                Thread.Sleep(300);
             }
             Log.Write("Start " + attempt + " failed after " + clock.ElapsedMilliseconds + " ms: " + problem);
         }
@@ -589,6 +605,18 @@ class Keeper
         if (Blocked()) return false;
         SystemSounds.Hand.Play();
         Set(State.Retrying, "Voice mode did not start: " + problem);
+        return false;
+    }
+
+    // The microphone is free, so a call still on screen is over, muted or closing. Gives it a moment to clear.
+    bool OnCall()
+    {
+        for (int i = 0; i < 6 && Claude.InCall(Claude.Buttons()); i++)
+        {
+            if (i == 0) Log.Write("A finished or muted call is still on screen, waiting for it to clear");
+            Thread.Sleep(500);
+            if (Mic.ClaudeInUse()) return true;
+        }
         return false;
     }
 
@@ -637,8 +665,12 @@ class Keeper
         {
             Thread.Sleep(200);
             if (hidden) GiveBack(focus);
-            if (Mic.ClaudeInUse()) return true;
-            if (wait.ElapsedMilliseconds > 3000 && Claude.StartButton() != null) return false;
+            try
+            {
+                if (Mic.ClaudeInUse()) return true;
+                if (wait.ElapsedMilliseconds > 3000 && Claude.StartButton() != null) return false;
+            }
+            catch (COMException ex) { LogError(ex); }
         }
         return false;
     }
