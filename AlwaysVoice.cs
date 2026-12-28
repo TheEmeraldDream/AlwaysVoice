@@ -836,7 +836,7 @@ static class Program
             if (!first) return 1;
             Application.EnableVisualStyles();
             var keeper = new Keeper();
-            Icon green = Dot(Color.FromArgb(34, 160, 80)), grey = Dot(Color.FromArgb(120, 120, 120)), blue = Dot(Color.FromArgb(40, 110, 210)), amber = Dot(Color.FromArgb(214, 137, 16));
+            Icon green = Dot(Color.FromArgb(0, 205, 90)), grey = Dot(Color.FromArgb(120, 120, 120)), blue = Dot(Color.FromArgb(0, 140, 255)), amber = Dot(Color.FromArgb(214, 137, 16));
             var tray = new NotifyIcon { Icon = amber, Text = "Always Voice: starting", Visible = true };
             var menu = new ContextMenuStrip();
             var status = new ToolStripMenuItem("Starting") { Enabled = false };
@@ -890,8 +890,8 @@ static class Program
                     status.Text = text;
                     string tip = "Always Voice: " + text;
                     tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
-                    button.SetStatus(s == State.Listening ? Color.FromArgb(34, 160, 80) : s == State.Paused ? Color.FromArgb(120, 120, 120)
-                        : s == State.Waiting ? Color.FromArgb(40, 110, 210) : Color.FromArgb(214, 137, 16), s == State.Listening);
+                    button.SetStatus(s == State.Listening ? Color.FromArgb(0, 205, 90) : s == State.Paused ? Color.FromArgb(120, 120, 120)
+                        : s == State.Waiting ? Color.FromArgb(0, 140, 255) : Color.FromArgb(214, 137, 16), s == State.Listening);
                     tray.Icon = s == State.Listening ? green : s == State.Paused ? grey : s == State.Waiting ? blue : amber;
                 });
             };
