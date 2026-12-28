@@ -55,3 +55,5 @@ That makes `AlwaysVoice-Setup.exe`. The first build also downloads [Vosk](https:
 ## Heads up
 
 This is a personal project and isn't made by Anthropic. It works by pressing Claude's own voice buttons, so a Claude update could break it.
+
+The app never goes online to check for new versions. To hear about updates, click **Watch > Custom > Releases** at the top of this page.
