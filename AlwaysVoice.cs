@@ -545,11 +545,10 @@ class Keeper
         bool on = Mic.ClaudeInUse();
         if (on) call.Set(); else call.Reset();
         bool said = wake.TakeWake(), bye = wake.TakeEnd();
-        AutomationElement hangUp = click && on ? Claude.CallEndIn(Claude.Buttons()) : null;
-        if (hangUp != null)
+        if (click && on && Claude.InCall(Claude.Buttons()))
         {
             engaged = false;
-            Log.Write("You clicked the button, ending the call: " + Claude.Press(hangUp));
+            Log.Write("You clicked the button, ending the call: " + HangUp());
             return;
         }
         if (click && (on || engaged)) { engaged = true; Finish("You clicked the button"); clicked = false; return; }
@@ -567,6 +566,28 @@ class Keeper
             return;
         }
         Set(State.Waiting, Ready);
+    }
+
+    // Ends a Code call without bringing Claude's window to the front.
+    bool HangUp()
+    {
+        lastMove = null;
+        FocusKeeper focus = Claude.KeepBehind();
+        try
+        {
+            Raise(focus, false);
+            AutomationElement end = Claude.CallEndIn(Claude.Buttons());
+            if (end == null)
+            {
+                Raise(focus, true);
+                Thread.Sleep(500);
+                end = Claude.CallEndIn(Claude.Buttons());
+            }
+            bool pressed = end != null && Claude.Press(end);
+            HoldBack(focus, 1000);
+            return pressed;
+        }
+        finally { focus.Lower(); }
     }
 
     void Watch(bool on, bool bye)
@@ -647,7 +668,7 @@ class Keeper
                         return true;
                     }
                     problem = "microphone did not come on";
-                    engaged = !End();
+                    engaged = !End(focus);
                 }
             }
             catch (COMException ex)   // seen while Claude's window changes just after a call ends
@@ -690,6 +711,12 @@ class Keeper
         string did = focus.GiveBack();
         if (did != null && did != lastMove) Log.Write("Claude's window: " + did);
         if (did != null) lastMove = did;
+    }
+
+    // Claude may come forward a moment after one of its buttons is pressed, so keep giving focus back for a while.
+    void HoldBack(FocusKeeper focus, int ms)
+    {
+        for (Stopwatch wait = Stopwatch.StartNew(); wait.ElapsedMilliseconds < ms; Thread.Sleep(20)) GiveBack(focus);
     }
 
     // Continues whatever is open in Claude. Opens a new chat only if Claude is closed or shows no chat.
@@ -735,8 +762,22 @@ class Keeper
 
     bool Blocked() { return paused || locked || stopping || Mic.OtherApp() != null; }
 
-    // True once voice mode is off.
+    // True once voice mode is off. Leaves Claude's window where it was.
     public bool End()
+    {
+        lastMove = null;
+        FocusKeeper focus = Claude.KeepBehind();
+        try
+        {
+            Raise(focus, false);
+            bool off = End(focus);
+            HoldBack(focus, 500);
+            return off;
+        }
+        finally { focus.Lower(); }
+    }
+
+    bool End(FocusKeeper focus)
     {
         List<AutomationElement> all = Claude.Buttons();
         if (Claude.InCall(all)) return false;
@@ -745,7 +786,7 @@ class Keeper
         if (end != null) Claude.Press(end);
         for (int i = 0; i < 10; i++)
         {
-            Thread.Sleep(300);
+            HoldBack(focus, 300);
             if (!Mic.ClaudeInUse() && Claude.EndButton() == null) return true;
         }
         return false;
