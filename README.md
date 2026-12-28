@@ -1,8 +1,10 @@
 # AlwaysVoice
 
-Say "Hey Claude" and the Claude desktop app starts listening. No clicking around to turn on voice mode, and no API key.
+A free "Hey Claude" wake word for the Claude desktop app on Windows. Say it, and Claude's voice mode starts. No clicking around, and no API key.
 
-It's a small Windows tray app. It listens for the wake phrase on your PC, and that audio is never saved or sent anywhere.
+![A small pixel robot waits on the desktop, shows a speech bubble when you say "Hey Claude", dances when you say "dance", and dresses up for Halloween and December](images/demo.gif)
+
+It's a small, unofficial tray app. It listens for the wake phrase on your PC, and that audio is never saved or sent anywhere.
 
 ## Install
 
