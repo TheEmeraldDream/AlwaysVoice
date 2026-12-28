@@ -26,7 +26,8 @@ It also dresses for the time of year, using only the PC's clock:
 Needs 64-bit Windows 10 or 11 and the Claude desktop app.
 
 1. Download [AlwaysVoice-Setup.exe](https://github.com/TheEmeraldDream/AlwaysVoice/releases/latest/download/AlwaysVoice-Setup.exe) (55 MB).
-2. Open it and click **Install**.
+2. Open it. Windows will probably warn you first: click **More info**, then **Run anyway**. [Why?](#windows-security-warnings)
+3. Click **Install**.
 
 That's everything. The speech model is inside, so there's nothing else to download. AlwaysVoice starts right away and each time you sign in. To remove it, use Windows Settings > Apps.
 
@@ -34,10 +35,10 @@ That's everything. The speech model is inside, so there's nothing else to downlo
 
 ### Windows security warnings
 
-AlwaysVoice is not code signed, so Windows can't verify who made it. What you see depends on your PC:
+Expect a warning. AlwaysVoice is not code signed, so Windows can't verify who made it. What you see depends on your PC:
 
-- **Downloaded installer:** SmartScreen may show "Windows protected your PC". To go on, click **More info**, then **Run anyway**. Only use the installer from this repo's Releases page, and be wary of copies elsewhere.
-- **Built from source (below):** you normally won't get a warning, because the app is compiled on your own PC instead of downloaded.
+- **Downloaded installer:** SmartScreen will probably show "Windows protected your PC". To go on, click **More info**, then **Run anyway**. Your browser may also ask whether to keep the file. Only use the installer from this repo's Releases page, and be wary of copies elsewhere.
+- **Built from source (below):** a warning is less likely, because the app is compiled on your own PC instead of downloaded, but Windows may still show one.
 - **Smart App Control turned on (Windows 11):** it may block the app even if you built it yourself, and it has no "Run anyway" button.
 - **Work or school PCs:** your organization's policy may block unsigned apps or scripts.
 
