@@ -46,7 +46,8 @@ class Listener : IDisposable
         "hey claude", "hey claude", "hey claude", "hey claude", "goodbye claude", "goodbye claude", "stop listening claude", "stop listening claude",
         "hey", "hey clown", "hey cloudy", "hey carl", "hey chloe", "hey claire", "hey guys", "hey dude", "hey google", "hey paul", "hey todd",
         "hey tom", "hey laura", "hey there", "okay claude", "i asked claude", "the clouds", "claude", "goodbye", "hey clyde", "hey close",
-        "hey cloud", "hey claudia", "[unk]" };
+        "hey cloud", "hey claudia", "dance", "happy new year", "merry christmas", "happy halloween", "happy birthday", "congratulations",
+        "awesome", "good job", "great job", "nice work", "well done", "[unk]" };
     static readonly Regex Word = new Regex("\"conf\"\\s*:\\s*([\\d.]+)[^}]*\"word\"\\s*:\\s*\"([^\"]*)\"");
     static readonly Regex Partial = new Regex("\"partial\"\\s*:\\s*\"([^\"]*)\"");
     static readonly object Gate = new object();

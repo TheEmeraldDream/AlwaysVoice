@@ -22,6 +22,12 @@ static class Looks
         return Plain;
     }
 
+    public static bool Holiday(DateTime day)
+    {
+        string[] look = For(day);
+        return look != Plain && look != Snow && look != Umbrella && look != Sunny;
+    }
+
     // The seven days that end on the holiday.
     static bool WeekOf(DateTime day, DateTime holiday)
     {

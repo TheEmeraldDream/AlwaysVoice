@@ -38,6 +38,8 @@ It also dresses up for the time of year:
 
 ![Seasonal looks for the button, with the dates each one shows](images/looks.png)
 
+It has a bit of life, too. A speech bubble pops up while you or Claude is talking on a call. It dances if you say "dance", or something like "good job" or "happy new year", and every few hours on its own. To turn all that off, right-click the button and untick **Animations**.
+
 ## Build it yourself
 
 Open PowerShell in this folder and run:

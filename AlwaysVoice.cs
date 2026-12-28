@@ -350,6 +350,19 @@ class Spotter
         return null;
     }
 
+    static readonly string[] Cheers = { "dance", "happy new year", "merry christmas", "happy halloween", "happy birthday", "congratulations",
+        "awesome", "good job", "great job", "nice work", "well done" };
+
+    // The first phrase worth dancing to, or null.
+    public static string Cheer(Utterance u)
+    {
+        return Cheers.FirstOrDefault(c =>
+        {
+            string[] w = c.Split(' ');
+            return Enumerable.Range(0, u.Words.Length).Any(i => u.Words.Skip(i).Take(w.Length).SequenceEqual(w) && u.Sure.Skip(i).Take(w.Length).All(s => s >= 0.7));
+        });
+    }
+
     // Reports a phrase once it has held for 0.2 seconds, so talk or a TV in the background can't delay it.
     public string Hearing(string[] words)
     {
@@ -378,6 +391,8 @@ class Wake
     long lastSpeech = DateTime.UtcNow.Ticks;
     readonly AutoResetEvent signal;
 
+    public event Action<string> Cheered;
+
     public Wake(AutoResetEvent s) { signal = s; }
     public DateTime LastSpeech { get { return new DateTime(Interlocked.Read(ref lastSpeech), DateTimeKind.Utc); } }
     public bool TakeWake() { bool w = woke; woke = false; return w; }
@@ -395,7 +410,12 @@ class Wake
             if (words.Contains("[unk]")) Interlocked.Exchange(ref lastSpeech, DateTime.UtcNow.Ticks);   // plain noise comes out as "hey"
             Report(spotter.Hearing(words));
         };
-        l.Heard += delegate(Utterance u) { Report(spotter.Heard(u)); };
+        l.Heard += delegate(Utterance u)
+        {
+            Report(spotter.Heard(u));
+            string cheer = Spotter.Cheer(u);
+            if (cheer != null && Cheered != null) Cheered(cheer);
+        };
         if (!l.Start()) { l.Dispose(); return false; }
         listener = l;
         return true;
@@ -426,6 +446,11 @@ class Keeper
     const string Ready = "Say \"Hey Claude\"";
 
     public event Action<State, string> Changed;
+    public event Action Woke;             // about to turn voice mode on
+    public event Action<bool> Answered;   // whether it came on
+    public event Action<bool> Talking;    // you or Claude started or stopped speaking on a call
+    public event Action<string> Cheered;  // a phrase worth dancing to
+    readonly ManualResetEvent call = new ManualResetEvent(false);
     readonly AutoResetEvent signal = new AutoResetEvent(false);
     readonly Wake wake;
     volatile bool paused, locked, stopping, clicked;
@@ -436,7 +461,11 @@ class Keeper
     DateTime otherSeen = DateTime.MinValue, lastActive;
     string last = "";
 
-    public Keeper() { wake = new Wake(signal); }
+    public Keeper()
+    {
+        wake = new Wake(signal);
+        wake.Cheered += delegate(string phrase) { if (Cheered != null) Cheered(phrase); };
+    }
     public bool Paused { get { return paused; } set { rest = false; paused = value; signal.Set(); } }
     public void Click() { clicked = true; signal.Set(); }
     public bool Locked { set { locked = value; signal.Set(); } }
@@ -449,8 +478,26 @@ class Keeper
         if (Changed != null) Changed(s, text);
     }
 
+    // Follows who is speaking, five times a second during a call and not at all otherwise.
+    void FollowTalk()
+    {
+        bool talking = false;
+        DateTime heard = DateTime.MinValue;
+        while (!stopping)
+        {
+            bool on = call.WaitOne(talking ? 0 : 1000);
+            try { if (on && (DateTime.UtcNow - wake.LastSpeech < TimeSpan.FromSeconds(0.4) || Mic.ClaudeSpeaking())) heard = DateTime.UtcNow; }
+            catch (Exception ex) { LogError(ex); Thread.Sleep(1000); }
+            bool now = on && DateTime.UtcNow - heard < TimeSpan.FromSeconds(0.8);   // bridges the gaps between words
+            if (now != talking && Talking != null) Talking(now);
+            talking = now;
+            if (on) Thread.Sleep(200);
+        }
+    }
+
     public void Run()
     {
+        new Thread(FollowTalk) { IsBackground = true, Name = "Talk" }.Start();
         FocusKeeper.Repair(Claude.Handle());
         while (!stopping)
         {
@@ -487,6 +534,7 @@ class Keeper
         if (hold != null)
         {
             wake.Stop();
+            call.Reset();
             if (click) { Log.Write("Ignored the button: " + hold); SystemSounds.Hand.Play(); }
             if (engaged) Finish(hold);
             else Set(State.Paused, hold);
@@ -495,6 +543,7 @@ class Keeper
         if (!wake.Ensure()) { Set(State.Retrying, "No microphone found"); return; }
 
         bool on = Mic.ClaudeInUse();
+        if (on) call.Set(); else call.Reset();
         bool said = wake.TakeWake(), bye = wake.TakeEnd();
         AutomationElement hangUp = click && on ? Claude.CallEndIn(Claude.Buttons()) : null;
         if (hangUp != null)
@@ -507,7 +556,16 @@ class Keeper
         if (engaged) { Watch(on, bye); return; }
         if (on) { Set(State.Listening, "Claude is listening"); return; }
         if (click) Log.Write("Button clicked");
-        if (said || click) { SystemSounds.Asterisk.Play(); Engage(); clicked = false; return; }   // drop clicks made while it was starting
+        if (said || click)
+        {
+            SystemSounds.Asterisk.Play();
+            if (Woke != null) Woke();
+            bool started = false;
+            try { started = Engage(); }
+            finally { if (Answered != null) Answered(started); }
+            clicked = false;   // drop clicks made while it was starting
+            return;
+        }
         Set(State.Waiting, Ready);
     }
 
@@ -864,6 +922,9 @@ static class Program
                 opacity.DropDownItems.Add(item);
             }
             menu.Items.Add(opacity);
+            var animations = new ToolStripMenuItem("Animations") { Checked = button.Animated };
+            animations.Click += delegate { button.ToggleAnimated(); animations.Checked = button.Animated; };
+            menu.Items.Add(animations);
             menu.Opening += delegate { toggle.Text = keeper.Paused ? "Resume listening" : "Pause listening"; };
             menu.Items.Add("Open log", null, delegate { if (File.Exists(Log.File)) Process.Start("notepad.exe", "\"" + Log.File + "\""); });
             menu.Items.Add("Exit", null, delegate { Application.Exit(); });
@@ -895,6 +956,10 @@ static class Program
                     tray.Icon = s == State.Listening ? green : s == State.Paused ? grey : s == State.Waiting ? blue : amber;
                 });
             };
+            keeper.Woke += delegate { menu.BeginInvoke((Action)button.Woke); };
+            keeper.Answered += delegate(bool started) { menu.BeginInvoke((Action)delegate { button.Answered(started); }); };
+            keeper.Talking += delegate(bool on) { menu.BeginInvoke((Action)delegate { button.Talk(on); }); };
+            keeper.Cheered += delegate(string phrase) { menu.BeginInvoke((Action)delegate { button.Cheer(phrase); }); };
             SystemEvents.SessionSwitch += delegate(object o, SessionSwitchEventArgs e)
             {
                 if (e.Reason == SessionSwitchReason.SessionLock) keeper.Locked = true;
