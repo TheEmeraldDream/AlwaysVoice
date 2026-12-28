@@ -222,6 +222,12 @@ static class Claude
         return null;
     }
     public static bool IsOpen() { return Window() != null; }
+    public static IntPtr Handle()
+    {
+        AutomationElement w = Window();
+        try { return w == null ? IntPtr.Zero : new IntPtr(w.Current.NativeWindowHandle); }
+        catch (ElementNotAvailableException) { return IntPtr.Zero; }
+    }
 
     // True if the open screen has somewhere to type, so replacing it could lose the user's place.
     public static bool ShowsTextBox()
@@ -439,6 +445,7 @@ class Keeper
 
     public void Run()
     {
+        FocusKeeper.Repair(Claude.Handle());
         while (!stopping)
         {
             try { Tick(); }
@@ -524,12 +531,20 @@ class Keeper
 
     public bool Engage()
     {
+        FocusKeeper focus = Claude.KeepBehind();
+        try { return Engage(focus); }
+        finally { focus.Lower(); }
+    }
+
+    bool Engage(FocusKeeper focus)
+    {
         gone = 0;
         ending = null;
         lastActive = DateTime.UtcNow;
-        FocusKeeper focus = Claude.KeepBehind();
         lastMove = null;
         Stopwatch clock = Stopwatch.StartNew();
+
+        Raise(focus, false);
 
         // The microphone is free, so a call still on screen is over, muted or closing. Give it a moment to clear.
         for (int i = 0; i < 6 && Claude.InCall(Claude.Buttons()); i++)
@@ -542,8 +557,10 @@ class Keeper
         string problem = "";
         for (int attempt = 1; attempt <= 3 && !Blocked(); attempt++)
         {
-            // Claude can stall while hidden, so only the first attempt keeps it in the background.
-            bool hidden = attempt == 1;
+            // Claude stalls while covered, so it is raised unseen. Only the last attempt shows it.
+            bool hidden = attempt < 3;
+            if (attempt == 2) Raise(focus, true);
+            if (!hidden) focus.Lower();
             AutomationElement start = FindStart(focus, hidden);
             if (Blocked()) break;
             bool code = start != null && start.Cached.Name == Claude.CodeStart;
@@ -573,6 +590,12 @@ class Keeper
         SystemSounds.Hand.Play();
         Set(State.Retrying, "Voice mode did not start: " + problem);
         return false;
+    }
+
+    void Raise(FocusKeeper focus, bool always)
+    {
+        IntPtr h = Claude.Handle();
+        if (h != IntPtr.Zero && focus.RaiseUnseen(h, always)) Log.Write("Claude's window: woken unseen");
     }
 
     string lastMove;
