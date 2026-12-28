@@ -6,3 +6,8 @@ ignore.txt
 
 # Built by build.ps1
 *.exe
+engine/
+model/
+engine.*
+model.*
+payload.zip

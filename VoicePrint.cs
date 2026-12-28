@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Speech.Recognition;
 
 class VoicePrint
 {
@@ -19,20 +18,9 @@ class VoicePrint
     public int Confused { get; private set; }   // other sentences that would wrongly pass
 
     // Sound features for the spoken part of an utterance, one row per 10 ms. Null if there is too little speech.
-    public static float[][] Features(RecognizedAudio audio)
+    public static float[][] Features(double[] pcm)
     {
-        if (audio == null || audio.Format.BitsPerSample != 16) return null;
-        var ms = new MemoryStream();
-        audio.WriteToAudioStream(ms);
-        byte[] raw = ms.ToArray();
-        int channels = audio.Format.ChannelCount, rate = audio.Format.SamplesPerSecond;
-        var pcm = new double[raw.Length / 2 / channels];
-        for (int i = 0; i < pcm.Length; i++) pcm[i] = BitConverter.ToInt16(raw, i * 2 * channels);
-        return Features(pcm, rate);
-    }
-
-    static float[][] Features(double[] pcm, int rate)
-    {
+        const int rate = Listener.Rate;
         int win = rate * WindowMs / 1000, hop = rate * HopMs / 1000, size = 1;
         while (size < win) size *= 2;
         int frames = pcm.Length < win ? 0 : 1 + (pcm.Length - win) / hop;

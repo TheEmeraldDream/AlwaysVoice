@@ -23,14 +23,12 @@ It also dresses for the time of year, using only the PC's clock:
 
 ## Install
 
-Needs Windows, the Claude desktop app and US English speech recognition. In PowerShell, from this folder:
+Needs 64-bit Windows 10 or 11 and the Claude desktop app.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1
-powershell -ExecutionPolicy Bypass -File .\install.ps1
-```
+1. Download [AlwaysVoice-Setup.exe](https://github.com/TheEmeraldDream/AlwaysVoice/releases/latest/download/AlwaysVoice-Setup.exe) (55 MB).
+2. Open it and click **Install**.
 
-It starts by itself the next time you sign in. To start it now, run `AlwaysVoice.exe` in the `AlwaysVoice` folder inside your user folder. To remove it from startup, run `uninstall.ps1`.
+That's everything. The speech model is inside, so there's nothing else to download. AlwaysVoice starts right away and each time you sign in. To remove it, use Windows Settings > Apps.
 
 **Can't see the button?** It's mostly transparent by design, so it's easy to miss at first. Minimize your windows and look near the bottom right corner of your main screen. Hover over it and it turns solid.
 
@@ -38,12 +36,24 @@ It starts by itself the next time you sign in. To start it now, run `AlwaysVoice
 
 AlwaysVoice is not code signed, so Windows can't verify who made it. What you see depends on your PC:
 
-- **Built with the steps above:** you normally won't get a warning, because the app is compiled on your own PC instead of downloaded.
-- **Copied or downloaded as a ready-made `AlwaysVoice.exe`:** SmartScreen may show "Windows protected your PC". This project doesn't publish a ready-made exe, so be wary of any you find elsewhere.
+- **Downloaded installer:** SmartScreen may show "Windows protected your PC". To go on, click **More info**, then **Run anyway**. Only use the installer from this repo's Releases page, and be wary of copies elsewhere.
+- **Built from source (below):** you normally won't get a warning, because the app is compiled on your own PC instead of downloaded.
 - **Smart App Control turned on (Windows 11):** it may block the app even if you built it yourself, and it has no "Run anyway" button.
 - **Work or school PCs:** your organization's policy may block unsigned apps or scripts.
 
-Both commands use `-ExecutionPolicy Bypass`, which lets just that script run without changing your PC's settings. All the source is in this repo, so you can read it before you run it.
+### Build it yourself
+
+All the source is in this repo, so you can read it before you run it. In PowerShell, from this folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+This makes `AlwaysVoice-Setup.exe`, using the compiler included in Windows. The first build downloads the speech recognizer and its model from their official sites. `-ExecutionPolicy Bypass` lets just that script run without changing your PC's settings.
+
+## Speech recognition
+
+It uses [Vosk](https://github.com/alphacep/vosk-api), an open-source recognizer that runs on your PC. Training it on your own voice is optional and adds a second matcher that knows how you say the phrase. Licenses for the included parts are in [THIRD-PARTY.txt](THIRD-PARTY.txt).
 
 ## Good to know
 

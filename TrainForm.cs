@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
-using System.Speech.Recognition;
 using System.Windows.Forms;
 
 class TrainForm : Form
@@ -23,7 +22,7 @@ class TrainForm : Form
     readonly string[] others;
     readonly List<float[][]> own = new List<float[][]>(), other = new List<float[][]>();
     readonly Timer gap = new Timer { Interval = 700 };
-    SpeechRecognitionEngine engine;
+    Listener listener;
     bool ready;
 
     public TrainForm(string phrase, string[] others, string file)
@@ -71,12 +70,10 @@ class TrainForm : Form
         Release();
         own.Clear();
         other.Clear();
-        engine = Wake.Create();
-        try { engine.SetInputToDefaultAudioDevice(); }
-        catch (InvalidOperationException) { Release(); note.Text = "No microphone found. Connect one and try again."; return; }
-        engine.SpeechRecognized += delegate(object o, SpeechRecognizedEventArgs e) { Take(o, e.Result); };
-        engine.SpeechRecognitionRejected += delegate(object o, SpeechRecognitionRejectedEventArgs e) { Take(o, e.Result); };
-        engine.RecognizeAsync(RecognizeMode.Multiple);
+        var l = new Listener();
+        l.Heard += delegate(Utterance u) { Take(l, u); };
+        if (!l.Start()) { l.Dispose(); note.Text = "No microphone found. Connect one and try again."; return; }
+        listener = l;
         main.Visible = false;
         cancel.Text = "Cancel";
         Ask();
@@ -102,10 +99,10 @@ class TrainForm : Form
     }
 
     // Runs on a recognizer thread.
-    void Take(object source, RecognitionResult result)
+    void Take(Listener source, Utterance u)
     {
-        float[][] f = VoicePrint.Features(result.Audio);
-        try { BeginInvoke((Action)delegate { if (source == engine) Accept(f); }); }
+        float[][] f = VoicePrint.Features(u.Pcm);
+        try { BeginInvoke((Action)delegate { if (source == listener) Accept(f); }); }
         catch (InvalidOperationException) { }   // window closed meanwhile
     }
 
@@ -148,10 +145,8 @@ class TrainForm : Form
     void Release()
     {
         ready = false;
-        if (engine == null) return;
-        SpeechRecognitionEngine e = engine;
-        engine = null;
-        e.RecognizeAsyncCancel();
-        e.Dispose();
+        if (listener == null) return;
+        listener.Dispose();
+        listener = null;
     }
 }

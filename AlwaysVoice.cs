@@ -1,5 +1,5 @@
 // AlwaysVoice: say "Hey Claude" to start voice mode in the Claude desktop app.
-// The wake phrase is matched on this PC by Windows' offline recognizer; audio is never saved or sent.
+// The wake phrase is matched on this PC by the Vosk recognizer; audio is never saved or sent.
 // It then presses Claude's own "Use voice mode" button, ends voice after a quiet minute, and
 // asks the Windows audio engine who is using the microphone to know when to pause and resume.
 using System;
@@ -12,7 +12,6 @@ using System.Linq;
 using System.Media;
 using System.Runtime.InteropServices;
 using System.Speech.AudioFormat;
-using System.Speech.Recognition;
 using System.Speech.Synthesis;
 using System.Threading;
 using System.Windows.Automation;
@@ -319,91 +318,101 @@ static class Claude
 }
 
 // Matches a few fixed phrases with Windows' offline speech recognizer.
+// Picks the app's phrases out of what the listener hears.
+class Spotter
+{
+    string before;
+    int ticks;
+    public bool Said { get; private set; }   // the phrase in this stretch of speech was already reported
+
+    // "wake", "end" or null.
+    static string Phrase(string[] w, double[] sure)
+    {
+        for (int i = 0; i + 1 < w.Length; i++)
+        {
+            Func<int, string, bool> at = (k, word) => k < w.Length && w[k] == word && (sure == null || sure[k] >= 0.5);
+            // "Hey Claude, can you..." runs together into "hey claudia" plus more words.
+            if (at(i, "hey") && (at(i + 1, "claude") || at(i + 1, "claudia") && i + 2 < w.Length)) return "wake";
+            if (at(i, "goodbye") && at(i + 1, "claude") || at(i, "stop") && at(i + 1, "listening") && at(i + 2, "claude")) return "end";
+        }
+        return null;
+    }
+
+    // Reports a phrase once it has held for 0.2 seconds, so talk or a TV in the background can't delay it.
+    public string Hearing(string[] words)
+    {
+        string now = Phrase(words, null);
+        ticks = now == before ? ticks + 1 : 1;
+        before = now;
+        if (now == null) Said = false;
+        if (now == null || ticks < 2 || Said) return null;
+        Said = true;
+        return now;
+    }
+
+    public string Heard(Utterance u)
+    {
+        string now = Said ? null : Phrase(u.Words, u.Sure);
+        before = null;
+        Said = false;
+        return now;
+    }
+}
+
 class Wake
 {
-    static readonly CultureInfo English = new CultureInfo("en-US");
-    static readonly string[] WakeWords = { "hey Claude", "hey Clawed" };
-    static readonly string[] EndWords = { "goodbye Claude", "stop listening Claude" };
-    // Similar phrases for the recognizer to choose instead, so they don't trigger a wake.
-    static readonly string[] Decoys = {
-        "hey", "hey Claudia", "hey clown", "hey cloudy", "hey Carl", "hey Chloe", "hey Claire",
-        "hey guys", "hey dude", "hey Google", "hey Siri", "hey Paul", "hey Todd", "hey Tom", "hey Laura", "hey there",
-        "I closed", "they closed", "okay Claude", "I asked Claude", "the clouds" };
-
-    SpeechRecognitionEngine engine;
+    Listener listener;
     VoicePrint wakePrint, endPrint;
-    volatile bool woke, ended, failed;
+    volatile bool woke, ended;
     public volatile bool Busy;   // Claude is listening, so only the goodbye phrase matters
     long lastSpeech = DateTime.UtcNow.Ticks;
     readonly AutoResetEvent signal;
 
     public Wake(AutoResetEvent s) { signal = s; }
-    public bool Running { get { return engine != null; } }
     public DateTime LastSpeech { get { return new DateTime(Interlocked.Read(ref lastSpeech), DateTimeKind.Utc); } }
     public bool TakeWake() { bool w = woke; woke = false; return w; }
     public bool TakeEnd() { bool e = ended; ended = false; return e; }
 
-    public static bool Sure(RecognitionResult q)
-    {
-        return q.Grammar.Name != "decoy" && q.Confidence >= (q.Grammar.Name == "end" ? 0.75f : 0.60f);
-    }
-
-    static Grammar Phrases(string name, string[] words, bool more)
-    {
-        var g = new GrammarBuilder(new Choices(words)) { Culture = English };
-        if (more) g.AppendWildcard();
-        return new Grammar(g) { Name = name, Priority = more ? 5 : 10 };
-    }
-
-    public static SpeechRecognitionEngine Create()
-    {
-        var e = new SpeechRecognitionEngine(English);
-        // Otherwise Windows drifts toward every voice it hears, TV included, and saves that to the user's speech profile.
-        e.UpdateRecognizerSetting("AdaptationOn", 0);
-        e.UpdateRecognizerSetting("PersistedBackgroundAdaptation", 0);
-        e.LoadGrammar(Phrases("wake", WakeWords, false));
-        e.LoadGrammar(Phrases("wake", WakeWords, true));
-        e.LoadGrammar(Phrases("end", EndWords, false));
-        e.LoadGrammar(Phrases("decoy", Decoys, false));
-        return e;
-    }
-
     // Keeps the recognizer running on the default microphone. False if there is no usable one.
     public bool Ensure()
     {
-        if (engine != null && !failed) return true;
+        if (listener != null && !listener.Failed) return true;
         Stop();
-        SpeechRecognitionEngine e = Create();
-        try { e.SetInputToDefaultAudioDevice(); }
-        catch (InvalidOperationException) { e.Dispose(); return false; }
-        e.SpeechDetected += delegate { Interlocked.Exchange(ref lastSpeech, DateTime.UtcNow.Ticks); };
-        e.SpeechRecognized += delegate(object o, SpeechRecognizedEventArgs a)
+        var l = new Listener();
+        var spotter = new Spotter();
+        l.Hearing += delegate(string[] words)
         {
-            string name = a.Result.Grammar.Name;
-            if (!(name == "end" && Sure(a.Result)) && SoundsLikeUser(a.Result)) return;
-            if (name == "decoy") return;
-            if (!Sure(a.Result)) { Log.Write("Ignored a possible \"" + name + "\" phrase, confidence " + a.Result.Confidence.ToString("0.00")); return; }
-            if (name == "wake") woke = true; else ended = true;
-            signal.Set();
+            if (words.Contains("[unk]")) Interlocked.Exchange(ref lastSpeech, DateTime.UtcNow.Ticks);   // plain noise comes out as "hey"
+            Report(spotter.Hearing(words));
         };
-        e.SpeechRecognitionRejected += delegate(object o, SpeechRecognitionRejectedEventArgs a) { SoundsLikeUser(a.Result); };
-        e.RecognizeCompleted += delegate(object o, RecognizeCompletedEventArgs a) { if (a.Error != null || a.InputStreamEnded) failed = true; };
+        l.Heard += delegate(Utterance u)
+        {
+            if (spotter.Said) { spotter.Heard(u); return; }
+            string name = spotter.Heard(u);
+            if (name == "end" || !SoundsLikeUser(u)) Report(name);
+        };
         wakePrint = VoicePrint.Load(VoicePrint.WakeFile, false);
         endPrint = VoicePrint.Load(VoicePrint.EndFile, true);
-        failed = false;
-        engine = e;
-        e.RecognizeAsync(RecognizeMode.Multiple);
+        if (!l.Start()) { l.Dispose(); return false; }
+        listener = l;
         return true;
     }
 
+    void Report(string phrase)
+    {
+        if (phrase == null) return;
+        if (phrase == "wake") woke = true; else ended = true;
+        signal.Set();
+    }
+
     // Compares against the user's own recordings and signals a match.
-    bool SoundsLikeUser(RecognitionResult q)
+    bool SoundsLikeUser(Utterance u)
     {
         bool busy = Busy;
         VoicePrint print = busy ? endPrint : wakePrint;
         string phrase = busy ? "goodbye" : "wake";
         if (print == null) return false;
-        float[][] f = VoicePrint.Features(q.Audio);
+        float[][] f = VoicePrint.Features(u.Pcm);
         if (f == null) return false;
         float score = print.Score(f);
         float rival = busy || endPrint == null ? float.MaxValue : endPrint.Score(f);
@@ -425,10 +434,9 @@ class Wake
 
     public void Stop()
     {
-        if (engine == null) return;
-        engine.RecognizeAsyncCancel();
-        engine.Dispose();
-        engine = null;
+        if (listener == null) return;
+        listener.Dispose();
+        listener = null;
         woke = ended = false;
     }
 }
@@ -740,6 +748,12 @@ static class Program
         return on && off ? 0 : 1;
     }
 
+    static void Play(Listener l, byte[] pcm)
+    {
+        for (int i = 0; i < pcm.Length; i += 3200) l.Feed(pcm.Skip(i).Take(3200).ToArray(), Math.Min(3200, pcm.Length - i));
+        l.Flush();
+    }
+
     static byte[] Speech(string voice, int rate, int pitch, double noise, string text, SpeechAudioFormatInfo format, Random rnd)
     {
         using (var tts = new SpeechSynthesizer())
@@ -770,18 +784,15 @@ static class Program
         string[] unseen = { "hey", "Claude", "hey Claudia", "hey Carl", "hey Siri", "hey Paul", "hey guys how is it going", "I closed it",
             "play loud music", "we should close it out", "okay so the package should be here by the afternoon", "hey Todd are you there",
             "hey cloudy day", "the weather looks cold", "a lot of it", "hey what did he say", "hello", "yeah okay", "that's fine", "hey clown" };
-        using (SpeechRecognitionEngine e = Wake.Create())
+        using (var l = new Listener())
         {
-            RecognizedAudio last = null;
-            e.SpeechRecognized += delegate(object o, SpeechRecognizedEventArgs a) { if (last == null) last = a.Result.Audio; };
-            e.SpeechRecognitionRejected += delegate(object o, SpeechRecognitionRejectedEventArgs a) { if (last == null) last = a.Result.Audio; };
+            Utterance last = null;
+            l.Heard += delegate(Utterance u) { if (last == null) last = u; };
             Func<string, string, int, int, double, float[][]> say = (voice, text, rate, pitch, noise) =>
             {
                 last = null;
-                e.SetInputToAudioStream(new MemoryStream(Speech(voice, rate, pitch, noise, text, format, rnd)), format);
-                for (int i = 0; i < 4 && last == null; i++)
-                    try { e.Recognize(TimeSpan.FromSeconds(5)); } catch (InvalidOperationException) { break; }
-                return VoicePrint.Features(last);
+                Play(l, Speech(voice, rate, pitch, noise, text, format, rnd));
+                return last == null ? null : VoicePrint.Features(last.Pcm);
             };
             string[] voices = { "Microsoft David Desktop", "Microsoft Zira Desktop" };
             foreach (bool end in new[] { false, true })
@@ -833,8 +844,13 @@ static class Program
             "okay so the package should be here by the afternoon", "hey what did Claude say", "play loud music",
             "The weather this weekend looks cold with snow showers near the lake" };
         int bad = 0;
-        using (SpeechRecognitionEngine e = Wake.Create())
+        string got = "", detail = "nothing";
+        using (var l = new Listener())
         using (var tts = new SpeechSynthesizer())
+        {
+            var spotter = new Spotter();
+            l.Hearing += delegate(string[] words) { if (got == "") got = spotter.Hearing(words) ?? ""; };
+            l.Heard += delegate(Utterance u) { detail = u.ToString(); string name = spotter.Heard(u); if (got == "") got = name ?? ""; };
             foreach (var set in new[] { Tuple.Create("wake", yes), Tuple.Create("end", bye), Tuple.Create("", no) })
             {
                 int ok = 0, total = 0;
@@ -853,18 +869,9 @@ static class Program
                             p.AppendBreak(TimeSpan.FromMilliseconds(1200));
                             tts.Speak(p);
                             tts.SetOutputToNull();
-                            e.SetInputToAudioStream(new MemoryStream(audio.ToArray()), format);
-                            string got = "", detail = "nothing";
-                            try
-                            {
-                                RecognitionResult q;
-                                while ((q = e.Recognize(TimeSpan.FromSeconds(5))) != null)
-                                {
-                                    detail = q.Text + " " + q.Confidence.ToString("0.00");
-                                    if (Wake.Sure(q)) { got = q.Grammar.Name; break; }
-                                }
-                            }
-                            catch (InvalidOperationException) { }   // end of the audio
+                            got = "";
+                            detail = "nothing";
+                            Play(l, audio.ToArray());
                             total++;
                             if (got == set.Item1) ok++; else misses.Add(text + " [" + rate + "] -> " + detail);
                         }
@@ -872,6 +879,7 @@ static class Program
                 Log.Write("Wake test: " + (set.Item1 == "" ? "correctly ignored" : set.Item1 + " heard") + " " + ok + "/" + total);
                 foreach (string m in misses) Log.Write("Wake test:   wrong: " + m);
             }
+        }
         return bad == 0 ? 0 : 1;
     }
 
@@ -883,6 +891,7 @@ static class Program
         if (args.Contains("--traintest")) return TrainTest();
         if (args.Contains("--trainui")) { Application.EnableVisualStyles(); Application.Run(new TrainForm("Goodbye Claude", TrainForm.NotEnd, VoicePrint.EndFile)); return 0; }
         if (args.Contains("--selftest")) return SelfTest();
+        if (args.Contains("--uninstall")) { Application.EnableVisualStyles(); Installed.Uninstall(); return 0; }
 
         bool first;
         using (var mutex = new Mutex(true, "AlwaysVoiceForClaude", out first))
@@ -933,6 +942,8 @@ static class Program
             menu.Items.Add("Exit", null, delegate { Application.Exit(); });
             tray.ContextMenuStrip = menu;
             IntPtr force = menu.Handle;   // create the handle so BeginInvoke works
+            var quit = new EventWaitHandle(false, EventResetMode.AutoReset, Installed.QuitSignal);   // the installer and uninstaller set it
+            ThreadPool.RegisterWaitForSingleObject(quit, delegate { menu.BeginInvoke((Action)Application.Exit); }, null, -1, true);
 
             Action flip = delegate
             {
