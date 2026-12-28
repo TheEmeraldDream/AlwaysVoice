@@ -1,4 +1,4 @@
-// A small button on the desktop, behind every window. Faint until the mouse is over it, unless a higher opacity is chosen.
+// A small button on the desktop, behind every window unless it is set to stay on top. Faint until the mouse is over it, unless a higher opacity is chosen.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -47,6 +47,7 @@ class DesktopButton : Form
     float shown;
 
     public bool Wanted { get; private set; }
+    public bool OnTop { get; private set; }
     public int Resting { get; private set; }   // opacity in percent while the mouse is elsewhere
 
     public DesktopButton(Action onClick, ContextMenuStrip onRightClick)
@@ -70,6 +71,7 @@ class DesktopButton : Form
             spot = new Point(v[0], v[1]);
             Wanted = v[2] == 1;
             if (v.Length > 3) Resting = v[3];
+            if (v.Length > 4) OnTop = v[4] == 1;
         }
         shown = Goal();
         Place();
@@ -107,13 +109,21 @@ class DesktopButton : Form
         Location = visible ? spot : new Point(area.Right - Side - 40, area.Bottom - Side - 80);
     }
 
-    void Save() { File.WriteAllText(SavedAs, spot.X + "," + spot.Y + "," + (Wanted ? 1 : 0) + "," + Resting); }
+    void Save() { File.WriteAllText(SavedAs, spot.X + "," + spot.Y + "," + (Wanted ? 1 : 0) + "," + Resting + "," + (OnTop ? 1 : 0)); }
 
     public void Toggle()
     {
         Wanted = !Wanted;
         Save();
         if (Wanted) { Show(); Draw(); Sink(); } else Hide();
+    }
+
+    public void ToggleOnTop()
+    {
+        OnTop = !OnTop;
+        Save();
+        if (!OnTop) SetWindowPos(Handle, new IntPtr(-2), 0, 0, 0, 0, 0x13);
+        Sink();
     }
 
     public void SetResting(int percent)
@@ -132,10 +142,11 @@ class DesktopButton : Form
         fade.Start();
     }
 
-    // Stays behind every app, but just above the desktop when that is brought to the front (Win+D).
+    // Stays above every app if the user chose that. Otherwise stays behind them, but just above the desktop when that is brought to the front (Win+D).
     void Sink()
     {
         IntPtr front = GetForegroundWindow();
+        if (OnTop) { SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); return; }
         if (front == Handle || front == menu.Handle) return;
         var name = new StringBuilder(64);
         GetClassName(front, name, 64);

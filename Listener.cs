@@ -52,7 +52,9 @@ class Listener : IDisposable
     static readonly object Gate = new object();
     static IntPtr model;
 
-    readonly IntPtr recognizer;
+    const int Keep = 60 * Rate * Bytes;   // a minute
+    IntPtr recognizer;
+    int fed;
     Thread thread;
     volatile bool stopping, failed;
 
@@ -71,13 +73,24 @@ class Listener : IDisposable
                 model = vosk_model_new("model");
                 if (model == IntPtr.Zero) throw new FileNotFoundException("The speech model is missing. Install Always Voice again.");
             }
+        Begin();
+    }
+
+    void Begin()
+    {
         recognizer = vosk_recognizer_new_grm(model, Rate, "[" + string.Join(",", Phrases.Select(p => "\"" + p + "\"")) + "]");
         vosk_recognizer_set_words(recognizer, 1);
+        fed = 0;
     }
 
     public void Feed(byte[] pcm, int length)
     {
-        if (vosk_recognizer_accept_waveform(recognizer, pcm, length) == 1) Take(vosk_recognizer_result(recognizer));
+        fed += length;
+        if (vosk_recognizer_accept_waveform(recognizer, pcm, length) == 1)
+        {
+            Take(vosk_recognizer_result(recognizer));
+            if (fed > Keep) { vosk_recognizer_free(recognizer); Begin(); }   // Vosk holds on to ten minutes of what it heard, about 50 MB
+        }
         else if (Hearing != null) Hearing(Partial.Match(Text(vosk_recognizer_partial_result(recognizer))).Groups[1].Value.Split(' '));
     }
 

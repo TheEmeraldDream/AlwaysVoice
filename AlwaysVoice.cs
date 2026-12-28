@@ -816,6 +816,9 @@ static class Program
             var showButton = new ToolStripMenuItem("Desktop button") { Checked = button.Wanted };
             showButton.Click += delegate { button.Toggle(); showButton.Checked = button.Wanted; };
             menu.Items.Add(showButton);
+            var onTop = new ToolStripMenuItem("Keep button on top") { Checked = button.OnTop };
+            onTop.Click += delegate { button.ToggleOnTop(); onTop.Checked = button.OnTop; };
+            menu.Items.Add(onTop);
             var opacity = new ToolStripMenuItem("Button opacity");
             foreach (int choice in DesktopButton.Opacities)
             {

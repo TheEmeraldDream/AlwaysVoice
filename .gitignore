@@ -11,3 +11,4 @@ model/
 engine.*
 model.*
 payload.zip
+grammar.slim

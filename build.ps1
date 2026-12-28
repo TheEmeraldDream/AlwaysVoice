@@ -28,11 +28,19 @@ function Build($out, $sources, $extra) {
 }
 Build 'AlwaysVoice.exe' @('AlwaysVoice.cs', 'Listener.cs', 'FocusKeeper.cs', 'DesktopButton.cs', 'Looks.cs', 'Installed.cs') @()
 
+Add-Type -Path "$PSScriptRoot\SlimModel.cs"
+$phrases = [regex]::Match((Get-Content "$PSScriptRoot\Listener.cs" -Raw), '(?s)Phrases = \{(.*?)\};').Groups[1].Value
+$slim = "$PSScriptRoot\grammar.slim"
+[SlimModel]::Write("$PSScriptRoot\model\graph\Gr.fst", $slim, ($phrases -split '[^a-z]+' -ne ''))
+
 $payload = "$PSScriptRoot\payload.zip"
 if (Test-Path $payload) { Remove-Item $payload }
 $zip = [IO.Compression.ZipFile]::Open($payload, 'Create')
 $files = @('AlwaysVoice.exe', 'LICENSE', 'THIRD-PARTY.txt') + @(Get-ChildItem "$PSScriptRoot\engine\*.dll", "$PSScriptRoot\model" -Recurse -File | ForEach-Object { $_.FullName.Substring($PSScriptRoot.Length + 1) })
-foreach ($f in $files) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$PSScriptRoot\$f", $f.Replace('\', '/')) }
+foreach ($f in $files) {
+  $source = if ($f -eq 'model\graph\Gr.fst') { $slim } else { "$PSScriptRoot\$f" }
+  [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $source, $f.Replace('\', '/'))
+}
 $zip.Dispose()
 Build 'AlwaysVoice-Setup.exe' @('Setup.cs', 'Installed.cs') @("/resource:$payload,payload")
-Remove-Item $payload
+Remove-Item $payload, $slim

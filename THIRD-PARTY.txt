@@ -9,7 +9,8 @@ GCC runtime libraries (engine\libstdc++-6.dll, engine\libgcc_s_seh-1.dll), Copyr
 winpthreads (engine\libwinpthread-1.dll), Copyright the mingw-w64 project
   MIT and BSD licenses, https://github.com/mingw-w64/mingw-w64/blob/master/mingw-w64-libraries/winpthreads/COPYING
 
-They are included unmodified. The Apache License 2.0 follows.
+They are included unmodified, except for one file in the speech model: model\graph\Gr.fst was replaced
+with a smaller one that holds only the words AlwaysVoice listens for (see SlimModel.cs). The Apache License 2.0 follows.
 
 
                                  Apache License

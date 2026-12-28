@@ -8,7 +8,7 @@ It's a small Windows tray app. It listens for the wake phrase on your PC, and th
 
 You need 64-bit Windows 10 or 11 and the Claude desktop app.
 
-1. Download [AlwaysVoice-Setup.exe](https://github.com/TheEmeraldDream/AlwaysVoice/releases/latest/download/AlwaysVoice-Setup.exe) (55 MB).
+1. Download [AlwaysVoice-Setup.exe](https://github.com/TheEmeraldDream/AlwaysVoice/releases/latest/download/AlwaysVoice-Setup.exe) (42 MB).
 2. Open it. If Windows says it "protected your PC", click **More info**, then **Run anyway**.
 3. Click **Install**.
 
@@ -28,7 +28,7 @@ Work PCs, and Windows 11 PCs with Smart App Control on, may block it completely.
 
 ## The button
 
-It sits near the bottom right of your desktop, behind your windows. It's very faint until you hover over it, so it's easy to miss. Drag it wherever you like, or right-click it to make it less see-through.
+It sits near the bottom right of your desktop, behind your windows. It's very faint until you hover over it, so it's easy to miss. Drag it wherever you like, or right-click it to make it less see-through or keep it on top of your windows.
 
 The dot shows what it's doing:
 
