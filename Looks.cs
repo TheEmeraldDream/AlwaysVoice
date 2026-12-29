@@ -70,7 +70,7 @@ static class Looks
         { 'e', Color.FromArgb(150, 155, 165) },
         { 'l', Color.FromArgb(52, 66, 104) } };
 
-    static readonly string[] Plain = {
+    public static readonly string[] Plain = {
         "                  ",
         "                  ",
         "                  ",

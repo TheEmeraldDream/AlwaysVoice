@@ -19,7 +19,7 @@ Get-Part model 'https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.
 
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 function Build($out, $sources, $extra) {
-  & "$fw\csc.exe" /nologo /warn:4 /optimize /target:winexe /platform:x64 "/out:$PSScriptRoot\$out" `
+  & "$fw\csc.exe" /nologo /warn:4 /optimize /target:winexe /platform:x64 "/win32icon:$PSScriptRoot\AlwaysVoice.ico" "/out:$PSScriptRoot\$out" `
     "/lib:$fw,$fw\WPF" /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll /r:System.Speech.dll `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:Microsoft.CSharp.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
     $extra ($sources | ForEach-Object { "$PSScriptRoot\$_" })

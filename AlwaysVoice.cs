@@ -843,20 +843,22 @@ static class Program
 {
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
 
-    static Icon Dot(Color c)
+    // The button's character for the tray, all in the status color.
+    static Icon Sprite(Color status)
     {
-        using (var bmp = new Bitmap(32, 32))
+        int size = SystemInformation.SmallIconSize.Width;
+        Func<int, int> edge = x => x <= 8 ? x * size / 16 : size - (16 - x) * size / 16;   // whole pixels, the same on both sides, so it stays sharp and even at any display scale
+        using (var bmp = new Bitmap(size, size))
         {
             using (Graphics g = Graphics.FromImage(bmp))
-            using (var fill = new SolidBrush(c))
-            using (var white = new SolidBrush(Color.White))
-            {
-                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                g.FillEllipse(fill, 1, 1, 30, 30);
-                g.FillEllipse(white, 12, 6, 8, 13);
-                g.FillRectangle(white, 15, 19, 2, 6);
-                g.FillRectangle(white, 11, 24, 10, 2);
-            }
+            using (var fill = new SolidBrush(status))
+            using (var black = new SolidBrush(Looks.Colors['k']))
+                for (int y = 4; y < 18; y++)
+                    for (int x = 1; x < 17; x++)
+                    {
+                        if (Looks.Plain[y][x] == ' ') continue;
+                        g.FillRectangle(Looks.Plain[y][x] == 'k' ? black : fill, edge(x - 1), edge(y - 4), edge(x) - edge(x - 1), edge(y - 3) - edge(y - 4));
+                    }
             IntPtr h = bmp.GetHicon();
             using (Icon tmp = Icon.FromHandle(h)) { var copy = (Icon)tmp.Clone(); return copy; }
         }
@@ -965,7 +967,7 @@ static class Program
             if (!first) return 1;
             Application.EnableVisualStyles();
             var keeper = new Keeper();
-            Icon green = Dot(Color.FromArgb(0, 205, 90)), grey = Dot(Color.FromArgb(120, 120, 120)), blue = Dot(Color.FromArgb(0, 140, 255)), amber = Dot(Color.FromArgb(214, 137, 16));
+            Icon green = Sprite(Color.FromArgb(0, 205, 90)), grey = Sprite(Color.FromArgb(120, 120, 120)), blue = Sprite(Color.FromArgb(0, 140, 255)), amber = Sprite(Color.FromArgb(214, 137, 16));
             var tray = new NotifyIcon { Icon = amber, Text = "Always Voice: starting", Visible = true };
             var menu = new ContextMenuStrip();
             var status = new ToolStripMenuItem("Starting") { Enabled = false };

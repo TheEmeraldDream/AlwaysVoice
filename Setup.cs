@@ -19,6 +19,7 @@ class Setup : Form
     Setup()
     {
         Text = "Install Always Voice";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96, 96);
         Font = new Font("Segoe UI", 10);
