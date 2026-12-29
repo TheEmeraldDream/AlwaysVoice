@@ -26,7 +26,7 @@ function Build($out, $sources, $extra) {
   if ($LASTEXITCODE) { throw 'Build failed' }
   "Built $out"
 }
-Build 'AlwaysVoice.exe' @('AlwaysVoice.cs', 'Listener.cs', 'FocusKeeper.cs', 'DesktopButton.cs', 'Bubble.cs', 'Looks.cs', 'Installed.cs') @()
+Build 'AlwaysVoice.exe' @('AlwaysVoice.cs', 'Listener.cs', 'FocusKeeper.cs', 'DesktopButton.cs', 'Bubble.cs', 'Looks.cs', 'Shortcuts.cs', 'Ui.cs', 'Installed.cs') @()
 
 Add-Type -Path "$PSScriptRoot\SlimModel.cs"
 $phrases = [regex]::Match((Get-Content "$PSScriptRoot\Listener.cs" -Raw), '(?s)Phrases = \{(.*?)\};').Groups[1].Value
@@ -42,5 +42,5 @@ foreach ($f in $files) {
   [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $source, $f.Replace('\', '/'))
 }
 $zip.Dispose()
-Build 'AlwaysVoice-Setup.exe' @('Setup.cs', 'Installed.cs') @("/resource:$payload,payload")
+Build 'AlwaysVoice-Setup.exe' @('Setup.cs', 'Ui.cs', 'Installed.cs') @("/resource:$payload,payload")
 Remove-Item $payload, $slim

@@ -2,6 +2,7 @@
 *.dat
 *.log
 button.txt
+shortcuts.txt
 ignore.txt
 
 # Built by build.ps1

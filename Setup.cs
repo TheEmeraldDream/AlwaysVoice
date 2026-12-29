@@ -9,36 +9,27 @@ using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
-class Setup : Form
+class Setup : Window
 {
-    readonly Label title = new Label(), note = new Label();
-    readonly ProgressBar bar = new ProgressBar { Visible = false };
-    readonly Button main = new Button { Text = "Install" };
+    readonly Label title, note;
+    readonly SlimBar bar = new SlimBar { Visible = false };
+    readonly PillButton main = new PillButton { Text = "Install", Primary = true };
     bool done;
 
-    Setup()
+    Setup() : base(480, 262)
     {
         Text = "Install Always Voice";
-        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96, 96);
-        Font = new Font("Segoe UI", 10);
-        BackColor = Color.White;
-        ClientSize = new Size(480, 250);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterScreen;
-        title.SetBounds(24, 20, 432, 40);
-        title.Font = new Font("Segoe UI Semibold", 17);
-        note.SetBounds(24, 66, 432, 100);
-        note.ForeColor = Color.FromArgb(80, 80, 80);
-        bar.SetBounds(24, 172, 432, 8);
-        main.SetBounds(336, 198, 120, 36);
+        MinimizeBox = true;
+        var picture = new PictureBox { Image = new Icon(Icon, 48, 48).ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom };
+        picture.SetBounds(24, 20, 48, 48);
+        title = Heading("Say \"Hey Claude\" to start talking", 84, 27, 380);
+        note = Note("Always Voice listens to your microphone while it's running and starts when you sign in. Your speech is matched on this PC and never saved or sent.\n\nNeeds the Claude desktop app.", 24, 84, 432, 104);
+        bar.SetBounds(24, 222, 300, 6);
+        main.SetBounds(346, 208, 110, 34);
         main.Click += delegate { if (done) Close(); else Begin(); };
-        Controls.AddRange(new Control[] { title, note, bar, main });
+        Controls.AddRange(new Control[] { picture, bar, main });
         AcceptButton = main;
-        title.Text = "Say \"Hey Claude\" to start talking";
-        note.Text = "Always Voice listens to your microphone while it's running and starts when you sign in. Your speech is matched on this PC and never saved or sent.\n\nNeeds the Claude desktop app.";
+        ActiveControl = main;
     }
 
     void Begin()

@@ -27,6 +27,7 @@ Work PCs, and Windows 11 PCs with Smart App Control on, may block it completely.
 - **Start:** say "Hey Claude" or click the desktop button. It picks up in whatever chat you have open.
 - **Stop:** say "Goodbye Claude", click the button again, or just stop talking for a minute. In Claude Code, use the button or end the call in Claude.
 - **Pause:** press Ctrl+Alt+V. It also pauses when your PC is locked or another app is using the mic.
+- **Shortcuts:** right-click the button and choose **Shortcuts** to change the pause keys, or to set keys that start and end a call.
 
 ## The button
 

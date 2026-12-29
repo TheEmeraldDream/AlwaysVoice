@@ -60,18 +60,18 @@ static class Installed
 
     public static void Uninstall()
     {
-        if (!string.Equals(Application.ExecutablePath, Exe, StringComparison.OrdinalIgnoreCase)) { MessageBox.Show("This copy of Always Voice isn't installed.", "Always Voice"); return; }
-        DialogResult keep = MessageBox.Show("Always Voice will be removed.\n\nKeep your button settings in case you install it again?", "Uninstall Always Voice", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-        if (keep == DialogResult.Cancel) return;
+        if (!string.Equals(Application.ExecutablePath, Exe, StringComparison.OrdinalIgnoreCase)) { Ui.Ask("Nothing to remove", "This copy of Always Voice isn't installed.", "OK"); return; }
+        int choice = Ui.Ask("Remove Always Voice?", "You can keep your button and shortcut settings in case you install it again.", "Keep settings", "Remove everything", "Cancel");
+        if (choice != 0 && choice != 1) return;
         StopApp();
         foreach (string path in Links) File.Delete(path);
         Registry.CurrentUser.DeleteSubKey(Entry, false);
         foreach (string folder in new[] { "engine", "model" })
             if (Directory.Exists(Path.Combine(Dir, folder))) Directory.Delete(Path.Combine(Dir, folder), true);
         foreach (string name in new[] { "LICENSE", "THIRD-PARTY.txt", "AlwaysVoice.log" }) File.Delete(Path.Combine(Dir, name));
-        if (keep == DialogResult.No)
-            foreach (string name in new[] { "voiceprint.dat", "voiceprint-goodbye.dat", "button.txt", "ignore.txt" }) File.Delete(Path.Combine(Dir, name));
-        MessageBox.Show("Always Voice has been removed.", "Always Voice");
+        if (choice == 1)
+            foreach (string name in new[] { "voiceprint.dat", "voiceprint-goodbye.dat", "button.txt", "shortcuts.txt", "ignore.txt" }) File.Delete(Path.Combine(Dir, name));
+        Ui.Ask("Always Voice has been removed", "You can install it again at any time.", "OK");
         // This program can't delete itself while it runs. The folder goes too if nothing is left in it.
         Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del \"" + Exe + "\" & rd \"" + Dir + "\"") { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
     }

@@ -823,22 +823,6 @@ class Keeper
     }
 }
 
-class HotkeyWindow : NativeWindow
-{
-    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
-    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
-    readonly Action pressed;
-    public readonly bool Ok;
-    public HotkeyWindow(Action onPressed)
-    {
-        pressed = onPressed;
-        CreateHandle(new CreateParams());
-        Ok = RegisterHotKey(Handle, 1, 0x4003, (uint)Keys.V);   // Ctrl+Alt, no auto-repeat
-    }
-    protected override void WndProc(ref Message m) { if (m.Msg == 0x0312) pressed(); base.WndProc(ref m); }
-    public void Release() { UnregisterHotKey(Handle, 1); DestroyHandle(); }
-}
-
 static class Program
 {
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
@@ -971,7 +955,7 @@ static class Program
             var tray = new NotifyIcon { Icon = amber, Text = "Always Voice: starting", Visible = true };
             var menu = new ContextMenuStrip();
             var status = new ToolStripMenuItem("Starting") { Enabled = false };
-            var toggle = new ToolStripMenuItem("Pause listening") { ShortcutKeyDisplayString = "Ctrl+Alt+V" };
+            var toggle = new ToolStripMenuItem("Pause listening");
             menu.Items.Add(status);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(toggle);
@@ -998,9 +982,12 @@ static class Program
             var animations = new ToolStripMenuItem("Animations") { Checked = button.Animated };
             animations.Click += delegate { button.ToggleAnimated(); animations.Checked = button.Animated; };
             menu.Items.Add(animations);
+            Shortcuts shortcuts = null;
+            menu.Items.Add("Shortcuts...", null, delegate { shortcuts.Choose(); });
             menu.Opening += delegate { toggle.Text = keeper.Paused ? "Resume listening" : "Pause listening"; };
             menu.Items.Add("Open log", null, delegate { if (File.Exists(Log.File)) Process.Start("notepad.exe", "\"" + Log.File + "\""); });
             menu.Items.Add("Exit", null, delegate { Application.Exit(); });
+            Ui.Style(menu);
             tray.ContextMenuStrip = menu;
             IntPtr force = menu.Handle;   // create the handle so BeginInvoke works
             var quit = new EventWaitHandle(false, EventResetMode.AutoReset, Installed.QuitSignal);   // the installer and uninstaller set it
@@ -1014,8 +1001,9 @@ static class Program
             };
             toggle.Click += delegate { flip(); };
             tray.DoubleClick += delegate { flip(); };
-            var hotkey = new HotkeyWindow(flip);
-            if (!hotkey.Ok) { toggle.ShortcutKeyDisplayString = ""; Log.Write("Ctrl+Alt+V is taken by another app; use the tray icon"); }
+            shortcuts = new Shortcuts(delegate { Log.Write("Shortcut pressed"); keeper.Click(); }, flip);
+            shortcuts.Changed += delegate { toggle.ShortcutKeyDisplayString = shortcuts.Shown(Shortcuts.Pause); };
+            toggle.ShortcutKeyDisplayString = shortcuts.Shown(Shortcuts.Pause);
 
             keeper.Changed += delegate(State s, string text)
             {
@@ -1049,7 +1037,7 @@ static class Program
             keeper.Stop();
             worker.Join(8000);   // turns voice mode off if this app turned it on
             button.Dispose();
-            hotkey.Release();
+            shortcuts.Release();
             tray.Visible = false;
             tray.Dispose();
             return 0;
